@@ -237,7 +237,7 @@ namespace NLS
 
         // Models load one at a time in the first seconds, so nothing hitches when the first hut goes up.
         static readonly string[] Soon = ("rock1 rock2 rock3 gull fish_plate fish1 fish2 sprout moss_clump grass1 grass2 fern flowers1 flowers2 shrub1 shrub2 palm_young palm1 palm2 coral1 coral2 coral3 kelp shellpile starfish driftwood tree_koa tree_bloom tree_fern tree_banyan taro reeds charred_tree boulder_moss coconut_pile canoe villager1 villager2 villager3 elder child luggage deckchair umbrella hut1 hut2 crab turtle fruit_bowl garland " +
-            "pearl shell_gift hat mug cake candle painting trophy blanket pie letter coconut_drink goat chicken seal parrot butterfly manta whale dolphin boat ferry raft towel_rack stilt_house longhouse dock spa farm_plot market lighthouse windmill shrine giftshop school observatory signpost flagpole bunting bench_lava pool_edge football_goal bandstand stack pillow shards olivine_cluster pumice bomb smoker tubeworms anglerfish jelly squid vent_crab glow_coral elder_mount lamp_shrimp sea_cucumber").Split(' ');
+            "pearl shell_gift hat mug cake candle painting trophy blanket pie letter coconut_drink goat chicken seal parrot butterfly manta whale dolphin boat ferry raft towel_rack stilt_house longhouse dock spa farm_plot market lighthouse windmill shrine giftshop school observatory signpost flagpole bunting bench_lava pool_edge football_goal bandstand stack pillow shards olivine_cluster pumice bomb smoker tubeworms anglerfish jelly squid vent_crab glow_coral elder_mount lamp_shrimp").Split(' ');
         int next;
         public void Begin(Game g) { Ready(); }
         public void Frame(Game g, float dt, float alpha) { if (next < Soon.Length) Get(Soon[next++]); }
