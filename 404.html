@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nothing here but sea: New Land Smell</title>
+<meta name="description" content="This page does not exist yet. Give it a few thousand years.">
+<meta name="robots" content="noindex">
+<meta property="og:title" content="Nothing here but sea">
+<meta property="og:image" content="https://nearbycoder.github.io/new-land-smell/media/share.jpg">
+<base href="/new-land-smell/">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { min-height: 100svh; display: grid; grid-template-rows: 46svh 1fr; background: var(--reef); color: var(--card); }
+  .sky { background: linear-gradient(#e9836a 0 18%, #f19a78 18% 38%, #f6b48b 38% 60%, #f9cba0 60% 82%, #fbdfb8 82%); position: relative; }
+  .sky::after { content: ""; position: absolute; right: 18%; bottom: 14%; width: clamp(70px, 11vw, 150px); aspect-ratio: 1; border-radius: 50%; background: #fff0c9; box-shadow: 0 0 0 clamp(18px, 3vw, 40px) rgb(255 240 201 / .3); }
+  main { padding: clamp(28px, 5vw, 80px) var(--gut); position: relative; overflow: hidden; } h1 { top: 0; text-align: left; white-space: normal; font-size: clamp(2.8rem, 8vw, 8rem); margin-bottom: 1.4rem; } p { max-width: 32em; margin-bottom: 1.8rem; font-size: 1.15em; } .ember { z-index: 0; left: 78%; } main > :not(.ember) { position: relative; z-index: 1; } main a:not(.play) { margin-left: 1.2rem; }
+  @media (max-width: 480px) { main a:not(.play) { display: block; margin: 1.3rem 0 0; padding: .4em 0; } }
+</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true"></div>
+<main>
+  <h1>Nothing here but sea.</h1>
+  <p>There is no land at this address yet. Give it a few thousand years, or go back to where there is some.</p>
+  <a class="play" href="./">Back to the island</a><a href="play/">Or make some yourself</a>
+  <i class="ember" aria-hidden="true"></i>
+</main>
+</body>
+</html>

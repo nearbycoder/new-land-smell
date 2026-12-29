@@ -1,0 +1,11 @@
+{
+  "name": "New Land Smell",
+  "short_name": "New Land Smell",
+  "start_url": "../index.html",
+  "scope": "../",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#141a24",
+  "theme_color": "#141a24",
+  "icons": [{ "src": "app-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
