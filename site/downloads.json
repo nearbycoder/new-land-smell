@@ -1,1 +1,23 @@
-{"version":"1.0.0","files":{"windows":null,"mac":null,"linux":null,"android":null}}
+{
+ "version": "1.0.0",
+ "files": {
+  "windows": {
+   "name": "new-land-smell-1.0.0-windows.zip",
+   "bytes": 95408916,
+   "sha256": "465317adfe4bae469cc8b9bc0b120f375cd0852e1517a3256d62f49d57822bbe",
+   "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip"
+  },
+  "mac": {
+   "name": "new-land-smell-1.0.0-mac.zip",
+   "bytes": 86690896,
+   "sha256": "5443d7abaea3c160974d8b0a86401adffc070f431e4782959ca34e778e78e4dd",
+   "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip"
+  },
+  "linux": {
+   "name": "new-land-smell-1.0.0-linux.zip",
+   "bytes": 96297214,
+   "sha256": "12163a425caf4519ff4f0aa7029ca613290078fa6af16fb595bc185c92e02bcb",
+   "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip"
+  }
+ }
+}

@@ -7,19 +7,52 @@
   "length": "About three hours to the ending",
   "dimensions": "3D",
   "genre": "Incremental island diorama",
-  "colors": { "accent": "#e8531f", "second": "#37ada6", "ink": "#211b20", "paper": "#f3e2bd", "sun": "#f5b93f" },
+  "colors": {
+    "accent": "#e8531f",
+    "second": "#37ada6",
+    "ink": "#211b20",
+    "paper": "#f3e2bd",
+    "sun": "#f5b93f"
+  },
   "url": "https://nearbycoder.github.io/new-land-smell/",
   "play": "https://nearbycoder.github.io/new-land-smell/play/",
   "repo": "https://github.com/nearbycoder/new-land-smell",
   "release": "https://github.com/nearbycoder/new-land-smell/releases/tag/v1.0.0",
   "version": "1.0.0",
   "license": "MIT",
-  "input": ["mouse", "touch", "keyboard", "gamepad"],
+  "input": [
+    "mouse",
+    "touch",
+    "keyboard",
+    "gamepad"
+  ],
   "downloads": {
-    "windows": { "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip", "bytes": null },
-    "mac": { "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip", "bytes": null },
-    "linux": { "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip", "bytes": null },
-    "android": { "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk", "bytes": null }
+    "windows": {
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip",
+      "bytes": 95408916
+    },
+    "mac": {
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip",
+      "bytes": 86690896
+    },
+    "linux": {
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip",
+      "bytes": 96297214
+    },
+    "android": {
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk",
+      "bytes": null
+    }
   },
-  "media": { "logo": "logo.svg", "card": "card.jpg", "loop": "loop.mp4", "shots": ["shot-1.jpg", "shot-2.jpg", "shot-3.jpg", "shot-4.jpg"] }
+  "media": {
+    "logo": "logo.svg",
+    "card": "card.jpg",
+    "loop": "loop.mp4",
+    "shots": [
+      "shot-1.jpg",
+      "shot-2.jpg",
+      "shot-3.jpg",
+      "shot-4.jpg"
+    ]
+  }
 }
