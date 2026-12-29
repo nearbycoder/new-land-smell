@@ -1,11 +1,12 @@
 #!/bin/bash
 # Release key and checks for the Android app. tools/build.sh android uses both.
 #   tools/android.sh key <slug>        makes ~/idle8/keys/<slug>/ once and prints KIT_KEYSTORE and KIT_KEYPASS for the shell (used with eval)
+#   tools/android.sh scrub <file.apk> <slug>
 #   tools/android.sh check <file.apk>  signature, 16 KB alignment, ABI, version, permissions, private folder names
 # KEEP ~/idle8/keys: a phone takes an update only when it is signed with the same key.
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"; VER=$(cat "$R"/unity/ProjectSettings/ProjectVersion.txt "$R"/game/ProjectSettings/ProjectVersion.txt "$R"/ProjectSettings/ProjectVersion.txt 2>/dev/null | awk '/m_EditorVersion:/{print $2; exit}' || true)
-D="${ANDROID_PLAYER:-$HOME/Unity/Hub/Editor/$VER/Editor/Data/PlaybackEngines/AndroidPlayer}"; export JAVA_HOME="$D/OpenJDK"; B=$(ls -d "$D"/SDK/build-tools/* | sort -V | tail -1)
+D="${ANDROID_PLAYER:-$HOME/Unity/Hub/Editor/$VER/Editor/Data/PlaybackEngines/AndroidPlayer}"; export JAVA_HOME="$D/OpenJDK"; export PATH="$JAVA_HOME/bin:$PATH"; B=$(ls -d "$D"/SDK/build-tools/* | sort -V | tail -1)
 case "${1:-}" in
   key)
     S="${2:?slug}"; K="$HOME/idle8/keys/$S"; umask 077; mkdir -p "$K"
@@ -15,6 +16,9 @@ case "${1:-}" in
       echo "new release key in ~/idle8/keys/$S: keep a copy of that folder" >&2
     fi
     printf 'export KIT_KEYSTORE=%q KIT_KEYPASS=%q\n' "$K/release.keystore" "$(cat "$K/release.pass")";;
+  scrub)    # the compiler writes folder names of this computer into libil2cpp.so: other letters, then aligned and signed again
+    A="${2:?apk}"; S="${3:?slug}"; K="$HOME/idle8/keys/$S"; U="$A.un"; rm -f "$U" "$A.al"; python3 "$R/tools/apkscrub.py" "$A" "$U" "$HOME"
+    "$B/zipalign" -P 16 4 "$U" "$A.al"; "$B/apksigner" sign --ks "$K/release.keystore" --ks-key-alias release --ks-pass "file:$K/release.pass" --v4-signing-enabled false "$A.al"; mv "$A.al" "$A"; rm -f "$U" "$A.idsig";;
   check)
     A="${2:?apk}"; [ -f "$A" ] || { echo "no such file: $A"; exit 1; }; bad=0; I=$("$B/aapt2" dump badging "$A" 2>/dev/null)
     echo "$I" | sed -nE "s/^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'.*/package      \1\nversion      \3 (code \2)/p"; echo "$I" | sed -nE "s/^(minSdkVersion|targetSdkVersion|sdkVersion):'([^']*)'.*/\1 \2/p"; echo "ABIs        $(echo "$I" | sed -nE 's/^native-code://p')"
@@ -38,5 +42,5 @@ if not bad: print("elf align    fine for 16 KB pages (%d libraries)"%n)
 sys.exit(bad)
 P
     [ $bad = 0 ] && echo "apk ok"; exit $bad;;
-  *) sed -n 2,6p "$0"; exit 2;;
+  *) sed -n 2,7p "$0"; exit 2;;
 esac
