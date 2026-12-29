@@ -73,7 +73,7 @@ namespace NLS
         void Fit(bool force = false)
         {
             int w = ps.targetTexture ? ps.targetTexture.width : Screen.width, h = ps.targetTexture ? ps.targetTexture.height : Screen.height; if (w == lastW && h == lastH && !force) return; lastW = w; lastH = h;
-            float dpi = ps.targetTexture ? 96 : Screen.dpi, dpr = dpi <= 0 ? 1 : Application.platform == RuntimePlatform.WebGLPlayer ? dpi / 96 : Application.isMobilePlatform ? dpi / 160 : Mathf.Max(1, dpi / 96); dpr = Mathf.Clamp(dpr, 1, 4);
+            float dpi = ps.targetTexture ? 96 : Screen.dpi, dpr = dpi <= 0 ? 1 : Application.platform == RuntimePlatform.WebGLPlayer ? dpi / 96 : Application.isMobilePlatform ? dpi / 160 : Mathf.Max(1, dpi / 96); dpr = Mathf.Clamp(dpr, 1, 4); if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer) dpr = Mathf.Clamp(Mathf.Min(w, h) / 720f, 1, dpr);       // a small window on a dense screen, or a screen that lies about its size, still gets room for everything
             float px = Mathf.Min(w, h) / dpr, want = px < 720 ? Mathf.Lerp(375, 720, Mathf.InverseLerp(360, 720, px)) : px < 1080 ? Mathf.Lerp(720, 880, (px - 720) / 360) : px < 1440 ? Mathf.Lerp(880, 940, (px - 1080) / 360) : Mathf.Lerp(940, 1040, (px - 1440) / 720); if (px < 360) want = Mathf.Max(px, 320);
             S = Mathf.Min(w, h) / want; W = w / S; H = h / S; ps.scale = S; Narrow = W < 600; Low = H < 500; string cls = Narrow + "" + Low + (W < 380) + (W > 1000) + (Narrow ? (int)(W / 40) : 0); if (cls != classWas) { classWas = cls; dirty = true; } Pads(); tiny?.See(W < 270 || H < 220);
         }

@@ -79,6 +79,15 @@ namespace NLS
             Destroy(t); snapping = false; if (last && !Application.isEditor) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); yield return null; Leave(); }
         }
 
+        /// <summary>film name seconds [&amp;]   every frame as a picture, for trailers. Use it with -fps 30: then a slow machine films at full speed. With &amp; the script goes on while the camera runs.</summary>
+        IEnumerator Film(string name, float seconds, string side)
+        {
+            if (side == "&") { StartCoroutine(Film(name, seconds, "")); yield break; }
+            Directory.CreateDirectory(Path.Combine(Out, name)); int n = Mathf.RoundToInt(seconds * (Time.captureDeltaTime > 0 ? 1 / Time.captureDeltaTime : 30)); var end = new WaitForEndOfFrame();
+            for (int i = 0; i < n; i++) { yield return end; var t = ScreenCapture.CaptureScreenshotAsTexture(); File.WriteAllBytes(Path.Combine(Out, name, i.ToString("0000") + ".jpg"), t.EncodeToJPG(96)); Destroy(t); }
+            Debug.Log($"FILM {name} {n} frames errors {Main.Errors}");
+        }
+
         IEnumerator Play(string s)
         {
             yield return null; foreach (var raw in s.Split(';'))
@@ -87,6 +96,7 @@ namespace NLS
                 if (w[0] == "wait") { for (float e = Main.RealTime + F(w.Length > 1 ? w[1] : "1"); Main.RealTime < e;) yield return null; }
                 else if (w[0] == "until") { float e = Main.RealTime + 600; while (Main.RealTime < e && !(w[1] == "band" ? Main.G.Pressure >= Main.G.Band0 + .03f : w[1] == "calm" ? !Main.G.Erupting : w[1] == "act" ? Main.G.Act >= (int)F(w[2]) : Main.G.Phase.ToString().ToLowerInvariant() == w[1])) yield return null; }
                 else if (w[0] == "shot") yield return Snap(w.Length > 1 ? w[1] : "shot", false);
+                else if (w[0] == "film") yield return Film(w.Length > 1 ? w[1] : "film", w.Length > 2 ? F(w[2], 5) : 5, w.Length > 3 ? w[3] : "");
                 else { try { Run(a); } catch (Exception e) { Main.Oops("do " + a, e); } yield return null; }
             }
             if (!stay && shot >= shots.Count && Application.platform != RuntimePlatform.WebGLPlayer) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); Leave(); }

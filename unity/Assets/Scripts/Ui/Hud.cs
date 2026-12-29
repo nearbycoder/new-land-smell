@@ -64,7 +64,7 @@ namespace NLS
         // ---------------------------------------------------------------- each frame
         public void Frame(Game g, float dt)
         {
-            bool ttl = g.Phase == Phase.Title, live = g.Phase is Phase.Play or Phase.Free; layer.See(live || ttl || u.InsideIsOpen); tl.See(!ttl); bl.See(!ttl && !inInside); if (ttl) { inBox.See(false); book.See(false); Dim(false); } if (!live) { TitleHint(g); return; }
+            bool ttl = g.Phase == Phase.Title, live = g.Phase is Phase.Play or Phase.Free; layer.See(live || ttl || u.InsideIsOpen); tl.See(!ttl); bl.See(!ttl && !inInside); if (ttl) { inBox.See(false); book.See(false); Dim(false); } if (!live) { foreach (var q in pops) if (q.T > 0) { q.T = 0; q.L.See(false); } TitleHint(g); return; }
             press = g.Holding ? press + dt : 0; if (!inInside) Dim(press > .35f && !u.Modal); play += dt;
             // the counter runs after the real number: quickly when far behind, never backwards on a gain
             double to = g.Offerings; if (shown < 0) shown = to; double gap = to - shown; if (Math.Abs(gap) < .5 || gap < 0 && -gap < 1) shown = to; else shown += gap * (1 - Math.Exp(-dt * 9)); if ((tick -= dt) < 0) { tick = .05f; string s = Ink.N(Math.Floor(shown + .001)); if (s != lastSum) sum.text = lastSum = s; }
@@ -116,6 +116,7 @@ namespace NLS
         sealed class Pop { public Label L; public Vector3 At; public float T, Life; } readonly List<Pop> pops = new();
         public void PopAt(string s, Vector3 at, float life = 1.2f, bool big = false)
         {
+            if (u.G == null || u.G.Phase is not (Phase.Play or Phase.Free)) return;       // nobody places them during a scene
             Pop p = null; foreach (var q in pops) if (q.T <= 0 && q.L.panel != null) p = q; pops.RemoveAll(q => q.L.panel == null); if (p == null) { if (pops.Count > 9) return; p = new Pop { L = Ink.T("", 20, "d over", Ink.Cream, TextAnchor.MiddleCenter) }; p.L.style.position = Position.Absolute; p.L.style.translate = new Translate(Length.Percent(-50), Length.Percent(-50)); u.LWorld.Add(p.L); pops.Add(p); }
             p.L.text = s; p.L.style.fontSize = (big ? 30 : 20) * Ink.K; p.At = at; p.T = p.Life = life;
         }
