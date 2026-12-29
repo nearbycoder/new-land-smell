@@ -44,7 +44,7 @@ namespace NLS
         static readonly Color Txt = Ink.Dark;
         VisualElement Set(string name, string note, VisualElement ctl)
         {
-            var l = Ink.Box("", Ink.T(name, 17, "b wrap"), note == null ? null : Ink.T(note, 14, "wrap", Ink.Soft)).Grow(); l.style.minWidth = 0; bool stack = (ctl is Slide || ctl.childCount > 3) && (u.Narrow || Ink.K > 1.3f); var r = Ink.Box("set", l, ctl); if (stack) { r.style.flexDirection = FlexDirection.Column; r.style.alignItems = Align.Stretch; l.style.flexBasis = StyleKeyword.Auto; l.style.flexGrow = 0; l.style.flexShrink = 0; r.style.paddingTop = 8; if (ctl is Slide) { ctl.style.maxWidth = StyleKeyword.None; ctl.style.flexGrow = 0; ctl.style.flexShrink = 0; } } else { l.style.marginRight = 16; if (ctl is Slide) ctl.style.flexBasis = 0; } body.Add(r); return r;
+            var l = Ink.Box("", Ink.T(name, 17, "b wrap"), note == null ? null : Ink.T(note, 14, "wrap", Ink.Soft)).Grow(); l.style.minWidth = 0; bool stack = (ctl is Slide || ctl.childCount > 2) && (u.Narrow || Ink.K > 1.3f); var r = Ink.Box("set", l, ctl); if (stack) { r.style.flexDirection = FlexDirection.Column; r.style.alignItems = Align.Stretch; l.style.flexBasis = StyleKeyword.Auto; l.style.flexGrow = 0; l.style.flexShrink = 0; r.style.paddingTop = 8; if (ctl is Slide) { ctl.style.maxWidth = StyleKeyword.None; ctl.style.flexGrow = 0; ctl.style.flexShrink = 0; } } else { l.style.marginRight = 16; if (ctl is Slide) ctl.style.flexBasis = 0; } body.Add(r); return r;
         }
         /// <summary>A few words side by side, one of them chosen.</summary>
         VisualElement Pick(string[] names, Func<int> get, Action<int> set)

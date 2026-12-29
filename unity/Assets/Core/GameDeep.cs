@@ -50,7 +50,7 @@ namespace NLS
         double deepPaid; float beastT = 3;
         void Warm(int i, float a) { var v = Vents[i]; bool was = v.Open; v.Glow = Math.Min(1, v.Glow + a); if (!was && v.Glow > .3f) { v.Open = true; beastT = Math.Min(beastT, .6f); Emit(EvKind.Unlocked, v.X, v.Y, v.Z, 4, i, "chimney"); Emit(EvKind.Geyser, v.X, v.Y, v.Z, .5f, i); Pay(Income(12), v.X, v.Y, v.Z, "pearl"); } }
         void WarmNear(float x, float z, float r) { for (int i = 1; i < Vents.Count; i++) if (Vents[i].Kind == 3 && D2(Vents[i].X - x, Vents[i].Z - z) < r * r) Warm(i, .35f); }
-        static readonly string[] Swimmers = { "jelly", "lamp_shrimp", "vent_crab", "squid", "jelly", "anglerfish", "lamp_shrimp", "manta", "sea_cucumber" };
+        static readonly string[] Swimmers = { "jelly", "lamp_shrimp", "vent_crab", "squid", "jelly", "anglerfish", "lamp_shrimp", "manta", "squid" };
         void Gather()
         {
             int cap = lv[UPillow] > 0 ? 6 : 4, best = -1, least = 99; for (int i = 1; i < Vents.Count; i++) if (Vents[i].Kind == 3 && Vents[i].Open) { int n = 0; for (int k = 0; k < Folk.Count; k++) if (Folk[k].Home == i) n++; if (n < cap && n < least) { least = n; best = i; } }

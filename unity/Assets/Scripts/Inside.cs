@@ -393,7 +393,13 @@ namespace NLS
             var m = new Mesh { name = "pool" }; m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, u); m.SetTriangles(ix, 0); m.RecalculateBounds(); return m;
         }
         // The sea is one sheet in front of the rock where the rock is low; the sky stands far behind.
-        static Mesh SeaMesh() { var m = new Mesh { name = "sea" }; m.vertices = new[] { new Vector3(-60, -9, -.42f), new Vector3(60, -9, -.42f), new Vector3(-60, .5f, -.42f), new Vector3(60, .5f, -.42f), new Vector3(-90, -14, -46), new Vector3(90, -14, -46), new Vector3(-90, 60, -46), new Vector3(90, 60, -46) }; m.normals = new Vector3[8].Fill(Vector3.forward); m.SetUVs(0, new[] { Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero, new Vector4(0, 0, 1), new Vector4(0, 0, 1), new Vector4(0, 0, 1), new Vector4(0, 0, 1) }); m.triangles = new[] { 0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6 }; m.RecalculateBounds(); return m; }
+        static Mesh SeaMesh()
+        {
+            var v = new List<Vector3>(); var ix = new List<int>(); const float dx = .5f;       // only from the ground up: rooms lie deeper than this sheet and would drown behind it
+            for (float x = -60; x < 60; x += dx) { float a = Mathf.Max(-9, Land_(x) - .9f), b = Mathf.Max(-9, Land_(x + dx) - .9f); if (a > .5f && b > .5f) continue; int o = v.Count; v.Add(new Vector3(x, Mathf.Min(a, .5f), -.42f)); v.Add(new Vector3(x + dx, Mathf.Min(b, .5f), -.42f)); v.Add(new Vector3(x, .5f, -.42f)); v.Add(new Vector3(x + dx, .5f, -.42f)); ix.AddRange(new[] { o, o + 1, o + 2, o + 1, o + 3, o + 2 }); }
+            int s = v.Count; v.Add(new Vector3(-90, -14, -46)); v.Add(new Vector3(90, -14, -46)); v.Add(new Vector3(-90, 60, -46)); v.Add(new Vector3(90, 60, -46)); ix.AddRange(new[] { s, s + 1, s + 2, s + 1, s + 3, s + 2 });
+            var u = new Vector4[v.Count]; for (int i = s; i < u.Length; i++) u[i] = new Vector4(0, 0, 1); var m = new Mesh { name = "sea" }; m.SetVertices(v); m.SetNormals(new Vector3[v.Count].Fill(Vector3.forward)); m.SetUVs(0, u); m.SetTriangles(ix, 0); m.RecalculateBounds(); return m;
+        }
 
         static Mesh Quad(int kind, float k = 0) { var m = new Mesh { name = "quad" }; m.vertices = kind == 1 ? new[] { new Vector3(-.5f, -.5f), new Vector3(.5f, -.5f), new Vector3(-.5f, .5f), new Vector3(.5f, .5f) } : new Vector3[4]; m.normals = new Vector3[4].Fill(Vector3.forward); m.colors32 = new Color32[4]; m.SetUVs(0, new[] { new Vector4(-1, -1, .5f, k), new Vector4(1, -1, .5f, k), new Vector4(-1, 1, .5f, k), new Vector4(1, 1, .5f, k) }); m.triangles = new[] { 0, 2, 1, 1, 2, 3 }; m.bounds = new Bounds(new Vector3(0, .4f, 0), Vector3.one * (kind == 1 ? 20 : 3.5f)); return m; }
 

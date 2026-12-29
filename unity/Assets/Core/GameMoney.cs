@@ -147,7 +147,7 @@ namespace NLS
         void SetGoals()
         {
             goals.Clear(); var src = Data.Acts[Act - 1].Goals; goalKind = new string[src.Length];
-            for (int i = 0; i < src.Length; i++) { int b = src[i].IndexOf('|'), s = src[i].IndexOf(' '); goalKind[i] = src[i].Substring(0, s); goals.Add(new GoalView { Text = src[i].Substring(b + 1), Want = double.Parse(src[i].Substring(s + 1, b - s - 1), System.Globalization.CultureInfo.InvariantCulture) }); }
+            for (int i = 0; i < src.Length; i++) { int b = src[i].IndexOf('|'), s = src[i].IndexOf(' '); goalKind[i] = src[i].Substring(0, s); goals.Add(new GoalView { Text = src[i].Substring(b + 1), Want = double.Parse(src[i].Substring(s + 1, b - s - 1), System.Globalization.CultureInfo.InvariantCulture) }); if (goalKind[i] == "depth") goals[i].Want = DeepMetres - goals[i].Want; }
             goalArr = goals.ToArray(); sleepReady = false;
         }
         double GoalHave(string k)
@@ -156,7 +156,7 @@ namespace NLS
             {
                 case "area": return Area; case "green": return Green * Area; case "people": return People; case "requests": return actAsked; case "doors": return DoorsOpen; case "charts": return chartsN; case "festival": return festN;
                 case "feats": { int n = 0; for (int i = 0; i < 8; i++) if ((actFeats & 1 << i) != 0) n++; return n; }
-                case "wall": return wallDone ? 1 : wallHave; case "linked": return linkedMost; case "depth": return Depth; default: return 0;
+                case "wall": return wallDone ? 1 : wallHave; case "linked": return linkedMost; case "depth": return DeepMetres - Depth; default: return 0;
             }
         }
         void GoalStep()
@@ -164,8 +164,8 @@ namespace NLS
             goalT -= Dt; if (goalT > 0 || Phase == Phase.Free) return; goalT = .5f; ActFacts();
             for (int i = 0; i < goalArr.Length; i++)
             {
-                var g = goalArr[i]; double have = GoalHave(goalKind[i]); bool down = goalKind[i] == "depth"; if (g.Done) { g.Have = g.Want; continue; } g.Have = have;
-                if (down ? have > g.Want + .5 : have < g.Want) continue;
+                var g = goalArr[i]; double have = GoalHave(goalKind[i]); if (g.Done) { g.Have = g.Want; continue; } g.Have = have;
+                if (have + (goalKind[i] == "depth" ? .5 : 0) < g.Want) continue;
                 g.Done = true; g.Have = g.Want; Emit(EvKind.Goal, VX(0), Peak, VZ(0), i, i, g.Text); if (ActTime > 2) Pay(Income(20), VX(0), Peak, VZ(0), "trophy");
             }
             onlyLand = false; int left = 0; for (int i = 0; i < goalArr.Length; i++) if (!goalArr[i].Done) { left++; onlyLand = goalKind[i] == "area"; } onlyLand &= left == 1;      // nothing to wait for but land: then it comes quicker

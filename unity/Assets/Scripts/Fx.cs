@@ -212,7 +212,7 @@ namespace NLS
             Color hot = Rgb(1, .52f, .16f); Glow(top + Vector3.up * (.4f + pow), hot, 2 + pow * 6, 1.4f + pow * 2.2f, .3f + pow * .25f); if (Prefs.Flashes) Flash(top + Vector3.up * (1 + pow * 3), hot * (1 + pow * 2), 6 + pow * 14, .35f);
             int k = (int)((8 + pow * 46) * much); float h = Height(pow); for (int i = 0; i < k; i++) Blob(top, h * R(.5f, 1.15f), .30f, pow);
             for (int i = 0; i < k; i++) Ejecta(top, h * R(.3f, 1.25f), .5f);
-            for (int i = (int)(5 + pow * 12); i > 0; i--) { var d = Round(1); if (wet) Puff(top + d * .4f, d * R(1, 3 + pow * 3) + Vector3.up * R(.5f, 2), Steamy, .85f, .35f, 1.5f + pow * 2, R(1.4f, 2.6f)).Drag = 1.8f; else Puff(top + d * .5f, d * R(1, 3 + pow * 4) + Vector3.up * R(.2f, 1.2f), Dusty, .5f, .3f, 1.2f + pow * 1.6f, R(1, 2), K.Wisp).Drag = 2; }
+            for (int i = (int)(5 + pow * 12); i > 0; i--) { var d = Round(1); if (wet) Puff(top + d * .4f, d * R(1, 3 + pow * 3) + Vector3.up * R(.5f, 2), Steamy, .7f, .3f, (1.5f + pow * 2) * Mathf.Lerp(.55f, 1, Mathf.Clamp01(g.Area / 500)), R(.9f, 1.7f)).Drag = 1.8f; else Puff(top + d * .5f, d * R(1, 3 + pow * 4) + Vector3.up * R(.2f, 1.2f), Dusty, .5f, .3f, 1.2f + pow * 1.6f, R(1, 2), K.Wisp).Drag = 2; }
             if (wet) { Drops(top, (int)((14 + pow * 40) * much), 4 + pow * 7, 1.5f + pow * 2, .09f + pow * .1f); Ring(top + Vector3.up * .06f, Foam, .5f, 4 + pow * 9, 1.6f, 0, .8f); dome = new DomeS { P = new Vector3(p.x, sea, p.z), Rise = .28f, Hold = .02f, Size = 1.2f + pow * 1.6f, Hot = 1, On = true }; }
             if (pow > .55f && !deep) Wave(new Vector3(p.x, sea, p.z), 18 + pow * 10, .12f + pow * .25f, 40 + pow * 50);
             if (pow > .8f) Ring(top + Vector3.up * 1.2f, Rgb(1, .93f, .85f), 1, 10 + pow * 12, .7f, 0, .35f);
@@ -257,11 +257,12 @@ namespace NLS
             }
             // Just right: gold dust rides up with the fountain and hangs in the air.
             if (gold && R() < dt * 34 * Mathf.Max(.5f, much)) { float up = Mathf.Sqrt(2 * 3 * h) * R(.6f, 1.15f); ref var b = ref Add(K.Glint, p + Ball() * .3f + Vector3.up * .5f, Round(R(.3f, 1)) * up * .3f + Vector3.up * up, R() < .7f ? Gold : Rgb(1, .95f, .8f), .10f, R(.22f, .5f), R(1.2f, 2.4f)); b.G = 3; b.Drag = .3f; b.Air = .3f; b.Turb = 1; b.Em = 3.2f; b.In = .08f; b.Out = .6f; }
+            float young = Mathf.Lerp(.5f, 1, Mathf.Clamp01(g.Area / 500));       // a young island makes a thin column that lifts off quickly
             float smoke = (3 + 15 * pow * pow + 5 * pow) * (loud ? 1.6f : g.Temper == Temper.Gentle ? .6f : 1) * Mathf.Lerp(.7f, 1, much);
             for (int i = Per(s + 3, smoke, dt); i > 0; i--)
             {
-                float big = .5f + pow * 1.5f, up = 2.6f + pow * 7.5f, a = R(.55f, .9f); var c = wet ? Color.Lerp(Steamy, Rgb(.6f, .58f, .57f), pow * .5f) : Color.Lerp(Rgb(.46f, .42f, .40f), Rgb(.20f, .18f, .185f), Mathf.Clamp01(pow * (loud ? 1.2f : .8f)) * R(.7f, 1)); if (deep) { c = Rgb(.10f, .10f, .12f); up *= .45f; }
-                ref var b = ref Puff(p + Round(R(0, .35f) * big) + Vector3.up * (.5f + h * R(0, .35f)), Round(R(0, .9f)) + Vector3.up * up * R(.75f, 1.1f), c, a, big * .55f, big * R(2.4f, 3.7f), R(4.2f, 7.2f) * (.75f + pow * .3f)); b.Drag = .42f; b.G = -.35f; b.Air = .30f; b.Turb = .8f; b.Heat = .82f; b.Em = .7f; b.Does = F.Cool; b.In = .05f;
+                float big = (.5f + pow * 1.5f) * young, up = (2.6f + pow * 7.5f) * (wet || young < 1 ? 1.25f : 1), a = R(.55f, .9f); var c = wet ? Color.Lerp(Steamy, Rgb(.6f, .58f, .57f), pow * .5f) : Color.Lerp(Rgb(.46f, .42f, .40f), Rgb(.20f, .18f, .185f), Mathf.Clamp01(pow * (loud ? 1.2f : .8f)) * R(.7f, 1)); if (deep) { c = Rgb(.10f, .10f, .12f); up *= .45f; }
+                ref var b = ref Puff(p + Round(R(0, .35f) * big) + Vector3.up * (.5f + h * R(young < 1 ? .3f : 0, young < 1 ? .6f : .35f)), Round(R(0, .9f)) + Vector3.up * up * R(.75f, 1.1f), c, a, big * .55f, big * R(2.4f, 3.7f), R(4.2f, 7.2f) * (.75f + pow * .3f)); b.Drag = .42f; b.G = -.35f; b.Air = .30f; b.Turb = .8f; b.Heat = .82f; b.Em = .7f; b.Does = F.Cool; b.In = .05f;
             }
             if (loud && pow > .7f && R() < dt * .8f) { var c = p + Vector3.up * R(6, 14) + Ball() * 3; Lightning(c, c + Ball() * 5 + Vector3.down * 3, .5f); }
         }
@@ -284,16 +285,17 @@ namespace NLS
             if (best >= 0) { var s = spots[best]; s.Amt = Mathf.Min(1.8f, s.Amt + amt * .35f); s.P = Vector3.Lerp(s.P, p, .3f); spots[best] = s; return; }
             if (spots.Count < 40) spots.Add(new Spot { P = p, Amt = amt }); else { int k = (int)(R() * 40); spots[k] = new Spot { P = p, Amt = amt }; }
         }
+        /// Steam is as big as the land it comes from: on the first day it must not hide the first rock.
         void Contacts(float dt)
         {
-            float share = Mathf.Min(1, 14f / Mathf.Max(1, spots.Count)) * Mathf.Lerp(.6f, 1.1f, much);
+            float small = Mathf.Lerp(.42f, 1, Mathf.Clamp01(g.Area / 500)), share = Mathf.Min(1, 14f / Mathf.Max(1, spots.Count)) * Mathf.Lerp(.6f, 1, small) * Mathf.Lerp(.6f, 1.1f, much);
             for (int i = spots.Count - 1; i >= 0; i--)
             {
                 var s = spots[i]; s.Amt -= dt * .42f; if (s.Amt <= .03f) { spots[i] = spots[^1]; spots.RemoveAt(spots.Count - 1); continue; } float a = Mathf.Min(1, s.Amt); s.Acc += dt * (1.6f + 4.2f * a) * share; var p = s.P; p.y = deep ? p.y : Mathf.Max(sea, p.y);
                 while (s.Acc > 1)
                 {
-                    s.Acc--; if (deep) { Bubbles(p, 3, .2f); continue; } var o = Round(R(0, .8f)); float z = .6f + a * .9f;
-                    ref var b = ref Puff(p + o + Vector3.up * .15f, o * .5f + Vector3.up * R(1.1f, 2.4f), Steamy, R(.6f, .92f) * (.55f + .45f * a), .32f * z, R(1.5f, 2.7f) * z, R(2.6f, 4.8f)); b.G = -.22f; b.Heat = .62f; b.Em = 1.5f * a; b.Does = F.Cool; b.Turb = .5f;
+                    s.Acc--; if (deep) { Bubbles(p, 3, .2f); continue; } var o = Round(R(0, .8f)); float z = (.6f + a * .9f) * small;
+                    ref var b = ref Puff(p + o + Vector3.up * .15f, o * .5f + Vector3.up * R(1.1f, 2.4f), Steamy, R(.6f, .92f) * (.55f + .45f * a) * Mathf.Lerp(.7f, 1, small), .32f * z, R(1.5f, 2.7f) * z, R(2.6f, 4.8f) * Mathf.Lerp(.5f, 1, small)); b.G = -.22f; b.Heat = .62f; b.Em = 1.5f * a; b.Does = F.Cool; b.Turb = .5f;
                     if (R() < .5f) Puff(p + o * 1.4f + Vector3.up * .06f, o * 2.2f + Vector3.up * .15f, Steamy, .5f, .25f, 1.5f * z, 1.7f, K.Wisp).Drag = 1.7f;      // the hiss along the water
                     if (R() < .5f * a) Drops(p + o, 3, R(1.6f, 3.4f), .7f, .06f); if (R() < .4f) Glow(p + Vector3.up * .1f, Rgb(1, .40f, .10f), 1.1f * z, .55f * a, .35f); if (R() < .35f) Ring(p + o + Vector3.up * .05f, Foam, .2f, 1.4f, 1.1f, 0, .45f);
                 }

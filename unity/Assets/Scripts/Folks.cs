@@ -278,6 +278,7 @@ namespace NLS
         void Wild()
         {
             wildDue -= dt; if (wildDue <= 0) { wildDue = 1.5f; Census(); } scare -= dt;
+            bool deepNow = g.Act == 5 && g.Phase == Phase.Play && g.Depth > 1; if (!deepNow) wild.RemoveAll(static b => b.Name is "jelly" or "anglerfish" or "squid" or "lamp_shrimp" or "vent_crab");
             for (int i = 0; i < wild.Count; i++)
             {
                 var b = wild[i]; b.Wait -= dt; bool there = Near(b.P.x, b.P.z, b.TX, b.TZ, .5f); b.Scared = scare > 0 && Near(b.P.x, b.P.z, scareAt.x, scareAt.z, 30);
@@ -366,11 +367,12 @@ namespace NLS
         void Scenery()
         {
             if (setAct == g.Act * 100 + f.Spots.Count && setVents == g.Vents.Count && ((stamp & 127) != 0 || g.Act != 5)) return; setAct = g.Act * 100 + f.Spots.Count; setVents = g.Vents.Count; set.Clear(); uint r = 77;
-            for (int i = 0; i < f.Spots.Count; i++) { var s = f.Spots[i]; if (s.K == SpotK.Elder) { float v = YawOf(-s.X, -s.Z); set.Add(("elder_mount", new Vector3(s.X, s.Y, s.Z), v, 1)); } else if (s.K == SpotK.Shoal && i % 2 == 0) { float x = s.X, z = s.Z; set.Add(("stack", new Vector3(x, Gr(x, z) - .3f, z), i * 77, .8f + .4f * Rn(ref r))); } }
+            for (int i = 0; i < f.Spots.Count; i++) { var s = f.Spots[i]; if (s.K == SpotK.Elder) { float v = YawOf(-s.X, -s.Z); set.Add(("elder_mount", new Vector3(s.X, s.Y, s.Z), v, 1)); } else if (s.K == SpotK.Shoal && i % 2 == 0 && -.21f * s.X - .98f * s.Z < .77f * Mathf.Sqrt(s.X * s.X + s.Z * s.Z)) {   // none between the camera and the island
+                     float x = s.X, z = s.Z; set.Add(("stack", new Vector3(x, Gr(x, z) - .3f, z), i * 77, .8f + .4f * Rn(ref r))); } }
             if (g.Act != 5) return;
             for (int i = 0; i < g.Vents.Count; i++)
             {
-                var v = g.Vents[i]; int n = tier == 0 ? 6 : 12; for (int k = 0; k < n; k++) { float a = k * 2.399f + i, q = (i == 0 ? 7 : 2.2f) + 1.5f * Mathf.Sqrt(k) + Rn(ref r), x = v.X + Mathf.Cos(a) * q, z = v.Z + Mathf.Sin(a) * q; int c = Field.At(Field.CX(x), Field.CX(z)); if (f.L[c] > .02f || f.E[c] > .2f) continue; float y = Gr(x, z); string m = k % 6 == 0 ? "smoker" : k % 3 == 1 ? "tubeworms" : k % 4 == 3 ? "sea_cucumber" : "glow_coral"; set.Add((m, new Vector3(x, y - .05f, z), a * 57, .8f + .5f * Rn(ref r))); }
+                var v = g.Vents[i]; int n = tier == 0 ? 6 : 12; for (int k = 0; k < n; k++) { float a = k * 2.399f + i, q = (i == 0 ? 7 : 2.2f) + 1.5f * Mathf.Sqrt(k) + Rn(ref r), x = v.X + Mathf.Cos(a) * q, z = v.Z + Mathf.Sin(a) * q; int c = Field.At(Field.CX(x), Field.CX(z)); if (f.L[c] > .02f || f.E[c] > .2f) continue; float y = Gr(x, z); string m = k % 6 == 0 ? "smoker" : k % 3 == 1 ? "tubeworms" : k % 4 == 3 ? "starfish" : "glow_coral"; set.Add((m, new Vector3(x, y - .05f, z), a * 57, .8f + .5f * Rn(ref r))); }
             }
         }
 
