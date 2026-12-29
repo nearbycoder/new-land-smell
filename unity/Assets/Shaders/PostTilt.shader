@@ -17,7 +17,7 @@ Shader "NLS/PostTilt"
             raw = lerp(UNITY_NEAR_CLIP_VALUE, 1, raw);
             #endif
             float3 v = ComputeWorldSpacePosition(uv, raw, UNITY_MATRIX_I_VP)-_WorldSpaceCameraPos; float len = length(v); v /= len; if (_Under < .5 && v.y < -.001) len = min(len, (_SeaY-_WorldSpaceCameraPos.y)/v.y);
-            float z = abs(1-_Tilt.x/len), a = saturate((z-_Tilt.y)*1.9), y = saturate(abs(uv.y-.47)*2.3-.42); return saturate(max(a*(1-_Tilt.w), 0)+y*_Tilt.w)*_Tilt.z;
+            float d = 1-_Tilt.x/len, z = d > 0 ? d : -d*.28, a = saturate((z-_Tilt.y)*1.9), y = saturate(abs(uv.y-.47)*2.3-.42); return saturate(max(a*(1-_Tilt.w), 0)+y*_Tilt.w)*_Tilt.z;
         }
         ENDHLSL
         Pass
