@@ -15,12 +15,12 @@ Hold, and pressure builds. Let go, and you erupt, exactly as big as the pressure
 
 | | | |
 | --- | --- | --- |
-| [Windows](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip) | zip | Windows 10 or 11, 64-bit |
-| [Mac](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip) | zip | Apple silicon, M1 or newer |
-| [Linux](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip) | zip | 64-bit x86 |
-| [Android](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk) | apk | Android 8 or newer, 64-bit ARM |
+| [Windows](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-windows.zip) | zip | Windows 10 or 11, 64-bit |
+| [Mac](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-mac.zip) | zip | Apple silicon, M1 or newer |
+| [Linux](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-linux.zip) | zip | 64-bit x86 |
+| [Android](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-android.apk) | apk | Android 8 or newer, 64-bit ARM |
 
-None of these has a paid certificate, so Windows, Mac and Android ask once whether you mean it. The README in each zip says what to click. Checksums are in [SHA256SUMS.txt](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/SHA256SUMS.txt). On an iPhone or iPad, use the browser version.
+None of these has a paid certificate, so Windows, Mac and Android ask once whether you mean it. The README in each zip says what to click. Checksums are in [SHA256SUMS.txt](https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/SHA256SUMS.txt). On an iPhone or iPad, use the browser version.
 
 ## Controls
 
@@ -40,7 +40,7 @@ You need Unity 7000.0.0b2 with the modules for the platforms you want, on Linux.
 ```sh
 tools/check.sh             # compiles the scripts in seconds, without opening the editor
 tools/build.sh web         # or windows, mac, linux, android, all
-tools/release.sh 1.0.0     # packs the downloads and the website into dist/
+tools/release.sh 1.0.1     # packs the downloads and the website into dist/
 ```
 
 | Folder | What is in it |

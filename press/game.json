@@ -17,8 +17,8 @@
   "url": "https://nearbycoder.github.io/new-land-smell/",
   "play": "https://nearbycoder.github.io/new-land-smell/play/",
   "repo": "https://github.com/nearbycoder/new-land-smell",
-  "release": "https://github.com/nearbycoder/new-land-smell/releases/tag/v1.0.0",
-  "version": "1.0.0",
+  "release": "https://github.com/nearbycoder/new-land-smell/releases/tag/v1.0.1",
+  "version": "1.0.1",
   "license": "MIT",
   "input": [
     "mouse",
@@ -28,20 +28,20 @@
   ],
   "downloads": {
     "windows": {
-      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip",
-      "bytes": 95408941
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-windows.zip",
+      "bytes": 95404740
     },
     "mac": {
-      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip",
-      "bytes": 86690951
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-mac.zip",
+      "bytes": 86694597
     },
     "linux": {
-      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip",
-      "bytes": 96297426
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-linux.zip",
+      "bytes": 96287990
     },
     "android": {
-      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk",
-      "bytes": 76688249
+      "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.1/new-land-smell-1.0.1-android.apk",
+      "bytes": 76102521
     }
   },
   "media": {
