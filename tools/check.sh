@@ -12,3 +12,6 @@ echo "Core ok"; LIB="${NLS_LIB:-$HOME/idle8/smoke/Library/ScriptAssemblies}"; [ 
 u=(); for f in "$D"/Managed/UnityEngine/*.dll "$LIB"/Unity.*.dll "$LIB"/UnityEngine.*.dll; do [ -f "$f" ] && u+=("-r:$f"); done
 "$X" "$CSC" -nologo -t:library -unsafe -langversion:latest -nowarn:CS0649,CS0169,CS0414,CS1701,CS1702,CS0618 -define:UNITY_EDITOR,ENABLE_INPUT_SYSTEM,UNITY_7000 "${refs[@]}" "${u[@]}" -r:"$O/NLS.Core.dll" -out:"$O/Game.dll" $(find "$R/unity/Assets/Scripts" "$R/unity/Assets/Editor" -name "*.cs") 2>&1 | grep -E "error" | sed "s#$R/##" | sort -u | head -80
 [ -f "$O/Game.dll" ] && echo "Scripts ok"
+# The same as a browser build sees it: other branches of the code, no editor
+"$X" "$CSC" -nologo -t:library -unsafe -langversion:latest -nowarn:CS0649,CS0169,CS0414,CS1701,CS1702,CS0618 -define:UNITY_WEBGL,ENABLE_INPUT_SYSTEM,UNITY_7000 "${refs[@]}" "${u[@]}" -r:"$O/NLS.Core.dll" -out:"$O/Web.dll" $(find "$R/unity/Assets/Scripts" -name "*.cs") 2>&1 | grep -E "error" | sed "s#$R/##" | sort -u | head -40
+[ -f "$O/Web.dll" ] && echo "Scripts for the web ok"

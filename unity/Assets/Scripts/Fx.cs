@@ -596,7 +596,7 @@ namespace NLS
             for (int i = pops.Count - 1; i >= 0; i--)
             {
                 var q = pops[i]; q.T += dt; if (q.T > 1.7f) { pops.RemoveAt(i); continue; } pops[i] = q; if (font.dynamic) font.RequestCharactersInTexture(q.S, Px, FontStyle.Normal); float k = q.T, pop = k < .22f ? Mathf.Sin(k / .22f * 1.5708f) * 1.18f : Mathf.Lerp(1.18f, 1, Mathf.Clamp01((k - .22f) * 7)), a = Mathf.Clamp01((1.7f - k) * 2.6f); var at = q.P + Vector3.up * (1 - Mathf.Exp(-k * 1.6f)) * 2.2f;
-                float s = Vector3.Distance(ct.position, at) * Mathf.Tan(cam.fieldOfView * .00873f) * .105f * pop * Mathf.Clamp(Prefs.TextSize, .8f, 1.6f) * Mathf.Min(1.5f, 1 + (float)Math.Log10(Math.Max(1, q.V)) * .05f) / Px, w = 0; foreach (char c in q.S) if (font.GetCharacterInfo(c, out var ci, Px)) w += ci.advance;
+                float s = Vector3.Distance(ct.position, at) * Mathf.Tan(cam.fieldOfView * .00873f) * .105f * Mathf.Clamp(cam.aspect / .85f, .58f, 1) * pop * Mathf.Clamp(Prefs.TextSize, .8f, 1.6f) * Mathf.Min(1.5f, 1 + (float)Math.Log10(Math.Max(1, q.V)) * .05f) / Px, w = 0; foreach (char c in q.S) if (font.GetCharacterInfo(c, out var ci, Px)) w += ci.advance;
                 float o = Px * .055f; for (int e = 0; e < 8; e++) { float an = e * .7854f; Line(q.S, at, rt, up, s, -w / 2 + Mathf.Cos(an) * o, Mathf.Sin(an) * o, Edge, a * .9f); } Line(q.S, at, rt, up, s, -w / 2, 0, Cream, a);
             }
             words.Clear(); words.SetVertices(wv); words.SetColors(wc); words.SetUVs(0, wu); words.SetTriangles(wt, 0, false); words.bounds = Everywhere; if (font.material) wordMat.SetTexture("_MainTex", font.material.mainTexture);

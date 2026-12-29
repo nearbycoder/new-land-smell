@@ -15,11 +15,17 @@ twin() {        # a copy of the project for one group of targets, brought up to 
   if [ ! -f "$d/Library/ArtifactDB" ]; then mkdir -p "$d"; [ -f "$PROJ/Library/ArtifactDB" ] && { rm -rf "$d/Library.new" "$d/Library"; cp -a --reflink=auto "$PROJ/Library" "$d/Library.new" 2>/dev/null; rm -rf "$d"/Library.new/{MSBuild,Bee,ArtifactDB-lock,SourceAssetDB-lock,LibraryInitializing}; mv "$d/Library.new" "$d/Library"; }; fi
   rsync -a --delete --exclude /Library --exclude /Temp --exclude /Logs --exclude /UserSettings --exclude /obj --exclude /build --exclude /.git --exclude '*.csproj' --exclude '*.slnx' --exclude /NuGet.config --exclude /global.json "$PROJ/" "$d/" >&2; echo "$d"
 }
+songs() {       # web: the songs leave the first download and lie beside the game as small files, fetched when their act begins (Scripts/Sound.cs)
+  local r="$1/Assets/Resources/Audio/Music" o="$1/Assets/StreamingAssets/Music" f n; mkdir -p "$o" "$ROOT/build/songs"
+  for f in "$r"/*.ogg; do n="$(basename "$f" .ogg)"; case "$n" in sting_*) continue;; esac; [ "$ROOT/build/songs/$n.mp3" -nt "$PROJ/Assets/Resources/Audio/Music/$n.ogg" ] || ffmpeg -nostdin -v error -y -i "$f" -c:a libmp3lame -b:a 96k -map_metadata -1 "$ROOT/build/songs/$n.mp3"; cp "$ROOT/build/songs/$n.mp3" "$o/"; rm -f "$f" "$f.meta"; done
+}
 go() {          # group, method, build target, more arguments
-  local p c; exec 8>"$ROOT/build/twin/.$1.lock"; flock 8; p="$(twin "$1")"
+  local p c; exec 8>"$ROOT/build/twin/.$1.lock"; flock 8; p="$(twin "$1")"; [ "$1" != web ] || [ $HERE = 1 ] || songs "$p"
   # The order matters: Setup first makes sure that pipelines, quality levels and included shaders exist, in the same editor start.
   local m="Build.$2"; [ $SET = 1 ] && m="Build.With"
-  KIT_BUILD="$2" PROJ="$p" LOG="$ROOT/build/logs/$2.log" "$T/unity.sh" "$m" -buildTarget "$3" "${Q[@]}" 8>&-; c=$?; exec 8>&-; return $c
+  KIT_BUILD="$2" PROJ="$p" LOG="$ROOT/build/logs/$2.log" "$T/unity.sh" "$m" -buildTarget "$3" "${Q[@]}" 8>&-; c=$?; exec 8>&-
+  # URP shaders cached without a SubShader give a black game with a build that says it is fine
+  local z; z=$(grep -ac "All SubShaders were stripped" "$ROOT/build/logs/$2.log" || true); [ "${z:-0}" = 0 ] || { echo "$z shaders lost all their SubShaders: the game would be black. Re-import the shaders of build/twin/$1 and build again"; [ $c != 0 ] || c=7; }; return $c
 }
 heavy() { [ "${KIT_LOCK_HELD:-}" = heavy ] && return 1; "$T/lock.sh" "$0" "$1" "${Q[@]}" $([ $HERE = 1 ] && echo --here) $([ $SET = 0 ] && echo --no-setup); exit $?; }
 size() { du -sh --apparent-size "$1" 2>/dev/null | awk '{print "size " $1 "  " $2}'; }

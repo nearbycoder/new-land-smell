@@ -42,6 +42,12 @@ public sealed class Import : AssetPostprocessor
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "WebGL", overridden = true, maxTextureSize = web, format = phone ? (fine ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6) : fine ? TextureImporterFormat.BC7 : TextureImporterFormat.DXT5, compressionQuality = 50 });
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = web, format = fine ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6, compressionQuality = 50 });
     }
+}
+
+/// <summary>Sounds have a version of their own, so that a change here does not read every texture again.</summary>
+public sealed class ImportSound : AssetPostprocessor
+{
+    public override uint GetVersion() => 2;
 
     void OnPreprocessAudio()
     {
@@ -49,6 +55,6 @@ public sealed class Import : AssetPostprocessor
         a.loadInBackground = music; a.forceToMono = false; a.ambisonic = false;
         var d = a.defaultSampleSettings; d.preloadAudioData = !music; d.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate; d.compressionFormat = AudioCompressionFormat.Vorbis; d.quality = music ? .5f : .62f; d.loadType = music ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad; a.defaultSampleSettings = d;
         // The browser plays AAC. Everything is unpacked: packed clips go through a media element there, which cannot start on the audio clock, and the layers of a piece have to start together.
-        var w = d; w.compressionFormat = AudioCompressionFormat.AAC; w.quality = music ? .35f : .4f; w.loadType = AudioClipLoadType.DecompressOnLoad; a.SetOverrideSampleSettings("WebGL", w);
+        var w = d; w.compressionFormat = AudioCompressionFormat.AAC; w.quality = music ? .35f : .2f; w.loadType = AudioClipLoadType.DecompressOnLoad; a.SetOverrideSampleSettings("WebGL", w);
     }
 }

@@ -47,7 +47,7 @@ namespace NLS
                 Ink.Line(p, Ink.Red, W * .010f, new(cx - W * .012f, sea + H * .03f), new(cx + W * .02f, sea + H * .055f), new(cx - W * .015f, sea + H * .085f));
             });
             Label L(string t, float z) { var l = Ink.T(t, z / Ink.K, "d", Ink.Red, TextAnchor.MiddleCenter); l.style.textShadow = new TextShadow { offset = new(w * .006f, w * .008f), blurRadius = 0, color = Ink.Paper }; return l; }
-            var words = Ink.Box("", L("New Land", w * .185f), L("Smell", w * .185f)); words.At(0, h * .07f, 0); words[1].style.marginTop = -w * .055f; words.style.alignItems = Align.Center; s.Add(words); s.Turn(-3.5f); s.Add(Postmark(w * .30f).At(null, null, -w * .13f, -w * .085f)); c.Add(s); return c;
+            var words = Ink.Box("", L("New Land", w * .185f), L("Smell", w * .185f)); words.At(0, h * .07f, 0); words[1].style.marginTop = -w * .055f; words.style.alignItems = Align.Center; s.Add(words); s.Turn(-3.5f); s.Add(Postmark(w * .30f).At(null, null, u.Narrow ? w * .02f : -w * .13f, -w * .085f)); c.Add(s); return c;
         }
         static Vector2 Edge(Vector2 o, float a, float x, float y, float w, float h) { float c = Mathf.Cos(a), s = Mathf.Sin(a), t = 1e9f; if (c > .001f) t = Mathf.Min(t, (x + w - o.x) / c); if (c < -.001f) t = Mathf.Min(t, (x - o.x) / c); if (s < -.001f) t = Mathf.Min(t, (y - o.y) / s); return o + new Vector2(c, s) * t; }
         /// <summary>First day of issue, which is true.</summary>

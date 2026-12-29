@@ -50,9 +50,16 @@ public static class WebPack
     static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace("\"", "&quot;");
     static string One(string dir, string pattern) => Directory.GetFiles(dir, pattern).FirstOrDefault();
 
+    /// <summary>The compiler writes this computer's folder names into error texts. The same number of other letters goes in their place.</summary>
+    static void Scrub(byte[] all)
+    {
+        var home = Encoding.UTF8.GetBytes(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); if (home.Length < 4) return; var span = all.AsSpan(); int at = 0, k;
+        while ((k = span[at..].IndexOf(home)) >= 0) { at += k; span.Slice(at + 1, home.Length - 1).Fill((byte)'x'); at += home.Length; }
+    }
+
     static string Cut(string file, string dir, int size, ref long total, ref long raw)
     {
-        var all = File.ReadAllBytes(file); raw += all.Length; int n = (int)((all.LongLength + size - 1) / size); var made = new byte[n][];
+        var all = File.ReadAllBytes(file); Scrub(all); raw += all.Length; int n = (int)((all.LongLength + size - 1) / size); var made = new byte[n][];
         Parallel.For(0, n, i => { using var m = new MemoryStream(); using (var z = new GZipStream(m, System.IO.Compression.CompressionLevel.SmallestSize, true)) z.Write(all, (int)((long)i * size), (int)Math.Min(size, all.Length - (long)i * size)); made[i] = m.ToArray(); });
         var names = new List<string>(); using var sha = SHA256.Create();
         for (int i = 0; i < n; i++)

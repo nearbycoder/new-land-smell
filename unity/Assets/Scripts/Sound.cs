@@ -68,15 +68,16 @@ namespace NLS
         // ---------------------------------------------------------------- beds
         sealed class Bed
         {
-            public AudioClip c; public AudioSource a, b; public float vol, goal, pitch = 1, pan, fall = 1.2f, rise = 2.5f; public bool placed;
+            public AudioClip c; public AudioSource a, b; public float vol, goal, pitch = 1, pan, fall = 1.2f, rise = 2.5f; public bool placed; float len, ask;
             const float Lap = 1.5f;                                     // the files fade in and out over this long, at equal power
             public void Run(float dt, float gain, float random)
             {
                 if (c == null) return; vol = Mathf.MoveTowards(vol, goal, dt * (goal > vol ? rise : fall) * Mathf.Max(.25f, Mathf.Abs(goal - vol) * 2)); float v = Mathf.Clamp01(vol * gain);
                 if (v < .002f && goal <= .002f) { if (a.isPlaying) a.Stop(); if (b.isPlaying) b.Stop(); return; }
                 if (c.loadState != AudioDataLoadState.Loaded) { if (c.loadState == AudioDataLoadState.Unloaded) c.LoadAudioData(); return; }
-                if (!a.isPlaying && !b.isPlaying) { Begin(a); a.time = Mathf.Min(c.length - 3, random * (c.length - 4)); }
-                else { if (b.isPlaying && !a.isPlaying) (a, b) = (b, a); if (!b.isPlaying && a.time > c.length - Lap) { Begin(b); (a, b) = (b, a); } }
+                if (len <= 0) { if ((ask -= dt) > 0) return; ask = .4f; len = c.length; if (len < 5) { len = 0; return; } }     // a browser says loaded before it has unpacked the sound
+                if (!a.isPlaying && !b.isPlaying) { Begin(a); a.time = Mathf.Min(len - 3, random * (len - 4)); }
+                else { if (b.isPlaying && !a.isPlaying) (a, b) = (b, a); if (!b.isPlaying && a.time > len - Lap) { Begin(b); (a, b) = (b, a); } }
                 a.volume = b.volume = v; a.pitch = b.pitch = pitch; if (placed) { Aim(a, pan, true); Aim(b, pan, true); }
             }
             void Begin(AudioSource s) { s.clip = c; s.pitch = pitch; s.volume = 0; s.time = 0; s.Play(); }
@@ -94,7 +95,7 @@ namespace NLS
             S("title", 20, 72, 0, false, "base", "melody", "sparkle"), S("act1", 24, 84, 0, true, "base", "rhythm", "melody", "sparkle"), S("act2", 32, 104, 5, true, "base", "rhythm", "melody", "sparkle"), S("act3", 24, 92, -5, true, "base", "rhythm", "melody", "sparkle"),
             S("act4", 24, 88, 0, true, "base", "rhythm", "melody", "sparkle"), S("act5", 20, 60, 0, true, "base", "rhythm", "melody", "sparkle"), S("sleep", 20, 66, 0, false, "base", "melody", "sparkle"), S("credits", 40, 96, 0, false, "all")
         };
-        sealed class Stem { public string name; public ResourceRequest load; public AudioClip clip; public AudioSource a, b; public float vol, goal; public int first = -1; /* the pass it joined on */ public bool wanted; }
+        sealed class Stem { public string name; public ResourceRequest load; public AudioClip clip; public UnityEngine.Networking.UnityWebRequest web; public float again; public AudioSource a, b; public float vol, goal; public int first = -1; /* the pass it joined on */ public bool wanted; }
         sealed class Deck { public Song song; public Stem[] stems = Array.Empty<Stem>(); public double start = -1; public int pass, queued = -1; public float fade; public bool leaving; }
         Deck deck = new(), old = new(); float quiet, songWait;
 
@@ -103,12 +104,19 @@ namespace NLS
             Close(old); old = deck; old.leaving = true; deck = new Deck { song = s, fade = 0 }; songWait = old.song == null ? .1f : 1.6f; if (s == null) return;
             deck.stems = new Stem[s.Stems.Length]; for (int i = 0; i < deck.stems.Length; i++) deck.stems[i] = new Stem { name = s.Stems[i], a = Make("music " + s.Id + " " + s.Stems[i], 0), b = Make("music " + s.Id + " " + s.Stems[i] + " b", 0) };
         }
-        void Close(Deck d) { foreach (var s in d.stems) { if (s.a) { s.a.Stop(); Destroy(s.a.gameObject); } if (s.b) { s.b.Stop(); Destroy(s.b.gameObject); } if (s.clip) Resources.UnloadAsset(s.clip); s.clip = null; } d.stems = Array.Empty<Stem>(); d.song = null; }
+        void Close(Deck d) { foreach (var s in d.stems) { if (s.a) { s.a.Stop(); Destroy(s.a.gameObject); } if (s.b) { s.b.Stop(); Destroy(s.b.gameObject); } if (s.web != null) { s.web.Dispose(); s.web = null; if (s.clip) Destroy(s.clip); } else if (s.clip) Resources.UnloadAsset(s.clip); s.clip = null; } d.stems = Array.Empty<Stem>(); d.song = null; }
         static bool Ready(Stem s) => s.clip && s.clip.loadState == AudioDataLoadState.Loaded;
         void Fetch(Stem s, string song)
         {
             if (s.clip) { if (s.clip.loadState == AudioDataLoadState.Unloaded) s.clip.LoadAudioData(); return; }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // The songs are not part of the first download: each one comes when its act does (tools/build.sh puts them beside the game).
+            if (s.web == null) { if (Time.unscaledTime < s.again) return; s.web = UnityEngine.Networking.UnityWebRequestMultimedia.GetAudioClip(Application.streamingAssetsPath + "/Music/" + song + "_" + s.name + ".mp3?v=" + Application.version, AudioType.MPEG); s.web.SendWebRequest(); return; }
+            if (!s.web.isDone) return; if (s.web.result == UnityEngine.Networking.UnityWebRequest.Result.Success) { s.clip = UnityEngine.Networking.DownloadHandlerAudioClip.GetContent(s.web); if (s.clip) return; }
+            s.web.Dispose(); s.web = null; s.again = Time.unscaledTime + 30; return;       // no line just now: the sea is enough, ask again later
+#else
             if (s.load == null) s.load = Resources.LoadAsync<AudioClip>("Audio/Music/" + song + "_" + s.name); else if (s.load.isDone) { s.clip = s.load.asset as AudioClip; if (s.clip) s.clip.LoadAudioData(); }
+#endif
         }
 
         // What a pass of the loop is made of. The tune is not there every time and now and then there is only the sea: that is what keeps three hours pleasant.
