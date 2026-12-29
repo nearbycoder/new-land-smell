@@ -10,12 +10,13 @@ takes() {
   E="until band; release"
   run first "hud 0; time .27; cam 0 14 95; wait 1; film t1 3.2; act 1 0; hud 0; time .28; cam 10 24 60; wait 1; film t2 8 &; wait .3; hold 1 4 -3; $E; wait 7; until calm; hold 1 5 -4; $E; wait 5; hold 1 -4 -4; $E; until calm; time .30; cam 25 14 30 0 1 0; wait 1; film t4 3"
   run logo "hud 1; time .27; wait 2.5; film t13 5; hud 0; wait .2; film t13b 5"
-  run two "act 2 .8; hud 0; rain 0; time .42; cam -15 26 78; wait 1; film t5 9 &; wait .2; hold 1 -26 -12; $E; wait 2; aim 26 -14; wait 6; until calm; time .66; cam 25 13 40 -8 3 -8; wait .5; film t7 6 &; hold 1 -10 -12; $E; wait 5"
+  run two "act 2 .8; hud 0; rain 0; time .42; cam -15 26 78; wait 1; film t5 9 &; wait .2; hold 1 -26 -12; $E; wait 2; aim 26 -14; wait 6; until calm; nums 0; time .66; cam 25 13 40 -8 3 -8; wait .5; film t7 6 &; hold 1 -10 -12; $E; wait 5"
   run inside "act 2 .5; give 1e7; inside; wait 2; film t11 7 &; room 1; wait 2.4; room 2; wait 2.4; room 4; wait 3"
-  run three "act 3 .7; hud 0; rain 0; time .70; cam 0 20 110; wait 1; film t9 6 &; $(for i in $(seq 0 175); do printf 'cam %s 19 105; ' "$(LC_ALL=C awk "BEGIN{print $i*.16-14}")"; done) wait .2"
-  run four "act 4 .7; hud 0; time .78; cam -20 15 92; wait 1; temper 2; film t10 7 &; hold 1 10 -10; $E; wait 6"
+  run three "act 3 .7; hud 0; nums 0; rain 0; time .70; cam 0 20 110; wait 1; film t9 6 &; $(for i in $(seq 0 175); do printf 'cam %s 19 105; ' "$(LC_ALL=C awk "BEGIN{print $i*.16-14}")"; done) wait .2"
+  run four "act 4 .7; hud 0; nums 0; time .78; cam -20 15 92; wait 1; temper 2; film t10 7 &; hold 1 10 -10; $E; wait 6"
   run five "act 5 .15; hud 0; cam 0 12 60; wait 2; film t12 6 &; hold 1 0 -6; $E; wait 5"
-  run grow "act 2 .25; hud 0; rain 0; time .4; cam -10 26 74; wait .5; film t6 5 &; speed 40; hold 1 12 -8; wait .6; release; wait .4; hold 1 -12 -6; wait .6; release; wait .4; hold 1 4 -14; wait .6; release; wait 3"
+  run cover "act 2 .8; hud 0; nums 0; rain 0; time .36; cam -18 17 84; wait 1; hold 1 -14 -10; $E; wait 1.6; shot cover_a.png; wait 1.2; shot cover_b.png; until calm; time .30; wait 2; shot cover_c.png; act 3 .8; hud 0; rain 0; time .33; cam 0 17 112; wait 2; shot cover_d.png; quit"
+  run grow "act 2 .25; hud 0; nums 0; rain 0; time .4; cam -10 26 74; wait .5; film t6 5 &; speed 40; hold 1 12 -8; wait .6; release; wait .4; hold 1 -12 -6; wait .6; release; wait .4; hold 1 4 -14; wait .6; release; wait 3"
 }
 [[ "${1:-all}" =~ ^(cut|sound)$ ]] || takes
 [ "${1:-all}" = takes ] && exit
@@ -38,7 +39,7 @@ t13|20|3.5|
 L
 }
 magick -size 1920x1080 xc:'#24626b' \( -size 1180x360 xc:'#f9efd9' -fill '#2b211c' -font unity/Assets/Fonts/TextBold.ttf -pointsize 58 -gravity center -annotate +0+40 'Very warm. Floor was lava.\nWould evacuate again.' -fill '#b83a26' -font "$FONT" -pointsize 50 -gravity north -annotate +0+34 'Tavi, five stars' \) -gravity center -composite "$C/card.png"
-[ "${1:-all}" = sound ] || { i=0; : > "$C/list.txt"; while IFS='|' read -r take from sec words; do i=$((i+1)); s=$(printf '%s/%02d.mp4' "$C" $i); T=""; [ -z "$words" ] || { printf '%s' "$words" > "$C/$i.txt"; T=",drawtext=fontfile=$FONT:textfile=$C/$i.txt:fontsize=84:fontcolor=0xfff7e6:shadowcolor=0x1c0c08cc:shadowx=0:shadowy=4:x=(w-tw)/2:y=h*.80:alpha='min(1,t*5)*min(1,($sec-t)*5)'"; }
+[ "${1:-all}" = sound ] || { i=0; : > "$C/list.txt"; while IFS='|' read -r take from sec words; do i=$((i+1)); s=$(printf '%s/%02d.mp4' "$C" $i); T=""; [ -z "$words" ] || { printf '%s' "$words" > "$C/$i.txt"; X0="(w-tw)/2"; [ "$take" = t11 ] && X0=90; T=",drawtext=fontfile=$FONT:textfile=$C/$i.txt:fontsize=84:fontcolor=0xfff7e6:shadowcolor=0x1c0c08cc:shadowx=0:shadowy=4:x=$X0:y=h*.80:alpha='min(1,t*5)*min(1,($sec-t)*5)'"; }
   if [ "$take" = card ]; then ffmpeg -nostdin -v error -y -loop 1 -framerate 30 -t "$sec" -i "$C/card.png" -vf "format=yuv420p" "${X[@]}" -crf 14 "$s"; else ffmpeg -nostdin -v error -y -framerate 30 -start_number "$from" -i "$O/$take/%04d.jpg" -t "$sec" -vf "scale=1920:1080,format=yuv420p$T" "${X[@]}" -crf 14 "$s"; fi; echo "file '$s'" >> "$C/list.txt"; done < <(cutlist); }
 ffmpeg -nostdin -v error -y -f concat -safe 0 -i "$C/list.txt" -c copy "$C/silent.mp4"; D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$C/silent.mp4"); echo "trailer $D s"
 S="$A/Sfx"; M="$A/Music"; d() { echo "adelay=$1:all=1,volume=$2"; }

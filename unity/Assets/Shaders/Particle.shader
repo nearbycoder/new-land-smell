@@ -77,8 +77,9 @@ Shader "NLS/Particle"
                 }
                 if (k == 6)
                 {   // a ring lying flat: foam on the sea, a shock in the mist, or light when heat is 1
-                    half an = atan2(q.y, q.x); half4 n = SAMPLE_TEXTURE2D_LOD(_Billow, sampler_LinearRepeat, float2(an*.31831+seed*3, r*1.6-age*.4)*float2(2, .5), max(lod-.5, 0)); half big = saturate(3/max(size, .01)), w = lerp(.05, .16, age)*(.16+.84*big), d = abs(r-.84)/w, inner = saturate((r-.35)/.5)*saturate((.86-r)*12);
-                    half b = saturate(1-d*d)*lerp(.55+n.r*.75, 1, heat)+inner*n.r*n.r*.35*big*(1-heat); b = saturate(b)*a*fade; half3 c = lerp(alb*(_SunCol.rgb*.75+Ambient(half3(0, 1, 0))), alb*em, heat); return half4(Haze(c, i.ws)*b, b*(1-heat));
+                    half an = atan2(q.y, q.x); half4 n = SAMPLE_TEXTURE2D_LOD(_Billow, sampler_LinearRepeat, float2(an*.31831+seed*3, r*1.6-age*.4)*float2(2, .5), max(lod-.5, 0)); half4 m = SAMPLE_TEXTURE2D_LOD(_Billow, sampler_LinearRepeat, i.ws.xz*.052+seed, max(lod-2, 0)); half cold = 1-heat; r += ((m.r-.5)*.10+(n.g-.5)*.05)*cold; // the sea bends it and tears it into foam
+                    half big = saturate(3/max(size, .01)), w = lerp(.05, .16, age)*(.16+.84*big), d = abs(r-.84)/w, inner = saturate((r-.35)/.5)*saturate((.86-r)*12);
+                    half b = saturate(1-d*d)*lerp(.55+n.r*.75, 1, heat)+inner*n.r*n.r*.35*big*(1-heat); b *= lerp(1, smoothstep(.34, .70, m.a*.62+n.r*.50-age*.16), cold*(1-big*.45)); b = saturate(b)*a*fade; half3 c = lerp(alb*(_SunCol.rgb*.75+Ambient(half3(0, 1, 0))), alb*em, heat); return half4(Haze(c, i.ws)*b, b*(1-heat));
                 }
                 if (k == 7)
                 {   // leaf, petal, feather: heat 0 leaf, 1 paper square

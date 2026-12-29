@@ -101,7 +101,7 @@ Shader "NLS/Sea"
                 half3 c = lerp(under, over, F);
 
                 // ---- light on it and through it
-                float3 h = normalize(v+_SunDir.xyz); float nh = saturate(dot(n, h)), a2 = rough*rough; a2 *= a2; float D = nh*nh*(a2-1)+1.00001; half sp = min(a2/(D*D)*.05/max(.1, nv), 14)*F*(3.2+2*(1-_SunDir.w)*2); c += sun*sp/(1+sp*.75);  // rolled off: a path of light, never a white sheet
+                float3 h = normalize(v+_SunDir.xyz); float nh = saturate(dot(n, h)), a2 = rough*rough; a2 *= a2; float D = nh*nh*(a2-1)+1.00001; half sp = min(a2/(D*D)*.05/max(.1, nv), 14)*F*(3.2+2*(1-_SunDir.w)*2); c += sun*sp/(1+sp*1.25);  // rolled off: a path of light, never a white sheet
             #if !_POOL
                 if (_Look.w > .5)
                 {   // glints: single facets that flash for a moment
