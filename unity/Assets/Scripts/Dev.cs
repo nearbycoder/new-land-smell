@@ -17,7 +17,7 @@ namespace NLS
     public sealed class Dev : MonoBehaviour, IView
     {
         public static Dev I;
-        public static bool Fresh, NoSave, Shooting, HudOff; public static int Seed, Tier = -1; public static float PilotSpeed; public static string SaveSlot = "", Out = ".";
+        public static bool Fresh, NoSave, Shooting, HudOff, NumsOff; public static int Seed, Tier = -1; public static float PilotSpeed; public static string SaveSlot = "", Out = ".";
         static readonly List<string> args = new(); static readonly List<(float at, string name)> shots = new(); static string script; static bool stay; static int maxFps;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static float F(string s, float d = 0) => float.TryParse(s, NumberStyles.Float, Inv, out var v) ? v : d;
@@ -28,7 +28,7 @@ namespace NLS
         /// <summary>First thing Main does, before the save is read.</summary>
         public static void ReadSwitches()
         {
-            args.Clear(); shots.Clear(); Fresh = NoSave = Shooting = HudOff = stay = false; Seed = 0; Tier = -1; PilotSpeed = 0; SaveSlot = ""; script = null; Main.BeforeTick = null; Out = Application.platform == RuntimePlatform.WebGLPlayer ? "" : ".";
+            args.Clear(); shots.Clear(); Fresh = NoSave = Shooting = HudOff = NumsOff = stay = false; Seed = 0; Tier = -1; PilotSpeed = 0; SaveSlot = ""; script = null; Main.BeforeTick = null; Out = Application.platform == RuntimePlatform.WebGLPlayer ? "" : ".";
             try
             {
                 if (Application.platform == RuntimePlatform.WebGLPlayer) { string u = Application.absoluteURL ?? ""; int q = u.IndexOf('?'); if (q >= 0) foreach (var kv in u.Substring(q + 1).Split('#')[0].Split('&')) { int e = kv.IndexOf('='); args.Add("-" + (e < 0 ? kv : kv.Substring(0, e)).ToLowerInvariant()); if (e >= 0) args.Add(Uri.UnescapeDataString(kv.Substring(e + 1).Replace('+', ' '))); } }
@@ -137,6 +137,7 @@ namespace NLS
                 case "recipe": g.SetRecipe((Recipe)(int)F(A(1))); break;
                 case "temper": g.SetTemper((Temper)(int)F(A(1))); break;
                 case "tier": Prefs.SetTier((int)F(A(1), -1)); break;
+                case "nums": NumsOff = A(1) == "0"; break;
                 case "hud": HudOff = A(1) == "0"; break;
                 case "lab": if (A(1) == "all") Lab.All(A(2) != "off"); else Lab.Set((int)F(A(1)), A(2) != "off"); break;
                 case "cam": if (Rig.I) { if (A(1) == "") { Rig.Pose = new Vector3(float.NaN, 0, 0); Rig.PoseAt = null; } else { Rig.Pose = new Vector3(F(A(1)), F(A(2), 28), F(A(3), 80)); Rig.PoseAt = A(4) == "" ? null : new Vector3(F(A(4)), F(A(5)), F(A(6))); } } break;   // yaw elevation distance [x y z]

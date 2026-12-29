@@ -36,8 +36,10 @@ namespace NLS
         static void MirrorPut(byte[] b) { NlsPut(WebKey, b == null ? "" : Convert.ToBase64String(b)); }
         static byte[] MirrorGet() { var s = NlsGet(WebKey); return string.IsNullOrEmpty(s) ? null : Convert.FromBase64String(s); }
         public static void Hook() => NlsHook();
+        [DllImport("__Internal")] static extern void NlsShown();
+        public static void Shown() => NlsShown();
 #else
-        static void Flush() { } static void MirrorPut(byte[] b) { } static byte[] MirrorGet() => null; public static void Hook() { }
+        static void Flush() { } static void MirrorPut(byte[] b) { } static byte[] MirrorGet() => null; public static void Hook() { } public static void Shown() { }
 #endif
 
         // ---- envelope: magic, version, sequence, time saved, flags (1 = deflated), length, CRC of everything after it

@@ -34,7 +34,7 @@ namespace NLS
         public static readonly string[] Names = { "Prefs", "Models", "Sky", "Land", "Sea", "Living", "Folks", "Fx", "Inside", "Air", "Rig", "Hand", "Sound", "Ui", "Pilot", "Dev" };
 
         readonly HashSet<string> said = new(); readonly List<IView> order = new();
-        float acc, saveIn = 20, saveSoon = -1; bool ready; int act = -1; Phase phase; DateTime seen; bool focused = true;
+        float acc, saveIn = 20, saveSoon = -1; bool ready; int act = -1, frames; Phase phase; DateTime seen; bool focused = true;
 
         void Awake()
         {
@@ -80,7 +80,7 @@ namespace NLS
 
         void Update()
         {
-            if (!ready) return;
+            if (!ready) return; if (frames < 4 && ++frames == 4) Store.Shown();
             float real = Time.captureDeltaTime > 0 ? Time.captureDeltaTime : Time.unscaledDeltaTime, dt = Dt = Mathf.Min(real, .1f); RealTime += dt;
             // A hidden tab, a sleeping laptop and a phone in a pocket all look the same: a hole in the clock.
             var now = DateTime.UtcNow; double hole = (now - seen).TotalSeconds; seen = now;

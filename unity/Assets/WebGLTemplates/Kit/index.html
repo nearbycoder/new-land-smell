@@ -156,7 +156,8 @@ html, body { margin: 0; height: 100%; background: var(--back); color: var(--text
   }
   // For the game: kit.fullscreen(), kit.safe() -> "left,top,right,bottom" in CSS pixels, kit.save() flushes the save files now. kit.game is the Unity instance (SendMessage), kit.ready a promise.
   var probe = document.createElement("div"); probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)"; document.body.appendChild(probe);
-  var rise; window.kit = { fullscreen: whole, game: null, ready: new Promise(function (ok) { rise = ok; }), safe: function () { var s = getComputedStyle(probe); return [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(parseFloat).join(","); }, save: function () { var m = window.kit.game && window.kit.game.Module; if (m && m.FS && m.FS.syncfs) m.FS.syncfs(false, function () { }); } };
+  // kit.shown(): called by the game when its title is on the screen. The tests wait for __kitTest.ready.
+  var rise; window.kit = { shown: function () { if ((window.__kitTest = window.__kitTest || {}).ready || !running) return; window.__kitTest.ready = true; performance.mark("kit-ready"); cover.classList.add("gone"); setTimeout(function () { if (running) { stopped = true; cover.remove(); } }, 1000); }, fullscreen: whole, game: null, ready: new Promise(function (ok) { rise = ok; }), safe: function () { var s = getComputedStyle(probe); return [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(parseFloat).join(","); }, save: function () { var m = window.kit.game && window.kit.game.Module; if (m && m.FS && m.FS.syncfs) m.FS.syncfs(false, function () { }); } };
 
   function start() {
     try { sessionStorage.setItem(MARK, "1"); } catch (e) { }
@@ -190,8 +191,7 @@ html, body { margin: 0; height: 100%; background: var(--back); color: var(--text
       script.onload = function () {
         var creep = setInterval(function () { if (!PACK || got >= size) boot = Math.max(boot, boot + (0.9 - boot) * 0.06); }, 100);      // the engine reports nothing while it starts
         createUnityInstance(canvas, config, function (p) { if (!PACK) boot = p; }).then(function (game) {
-          clearInterval(creep); boot = 1; running = true; window.kit.game = window.unityInstance = game; rise(game); document.body.classList.add("up"); performance.mark("kit-ready"); cover.classList.add("gone"); focus();
-          setTimeout(function () { if (running) { stopped = true; cover.remove(); } }, 1000);
+          clearInterval(creep); boot = 1; running = true; window.kit.game = window.unityInstance = game; rise(game); document.body.classList.add("up"); focus(); setTimeout(window.kit.shown, 25000);      // the picture stays until the game says that its first scene is drawn
         }).catch(failed);
       };
       document.body.appendChild(script);

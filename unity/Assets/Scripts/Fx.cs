@@ -215,10 +215,11 @@ namespace NLS
             for (int i = (int)(5 + pow * 12); i > 0; i--) { var d = Round(1); if (wet) Puff(top + d * .4f, d * R(1, 3 + pow * 3) + Vector3.up * R(.5f, 2), Steamy, .7f, .3f, (1.5f + pow * 2) * Mathf.Lerp(.55f, 1, Mathf.Clamp01(g.Area / 500)), R(.9f, 1.7f)).Drag = 1.8f; else Puff(top + d * .5f, d * R(1, 3 + pow * 4) + Vector3.up * R(.2f, 1.2f), Dusty, .5f, .3f, 1.2f + pow * 1.6f, R(1, 2), K.Wisp).Drag = 2; }
             if (wet) { Drops(top, (int)((14 + pow * 40) * much), 4 + pow * 7, 1.5f + pow * 2, .09f + pow * .1f); Ring(top + Vector3.up * .06f, Foam, .5f, 4 + pow * 9, 1.6f, 0, .5f); dome = new DomeS { P = new Vector3(p.x, sea, p.z), Rise = .28f, Hold = .02f, Size = 1.2f + pow * 1.6f, Hot = 1, On = true }; }
             if (pow > .55f && !deep) Wave(new Vector3(p.x, sea, p.z), 18 + pow * 10, .12f + pow * .25f, 40 + pow * 50);
-            if (pow > .8f) Ring(top + Vector3.up * 1.2f, Rgb(1, .93f, .85f), 1, 10 + pow * 12, .7f, 0, .35f);
+            if (pow > .8f && t - waveAt < .01f) Ring(top + Vector3.up * 1.2f, Rgb(1, .93f, .85f), 1, 10 + pow * 12, .7f, 0, .25f);
             if (lucky) Lucky(top);
         }
-        void Lucky(Vector3 p) { flash = 1; Ring(p + Vector3.up * .5f, Gold, 1, 7, .7f, 2.6f); Ring(new Vector3(p.x, Mathf.Max(sea, p.y * .3f) + .12f, p.z), Gold, 2, 26, 1.5f, 1.5f); Glow(p + Vector3.up * 1.5f, Gold, 7, 1.6f, .5f); for (int i = 0; i < 34; i++) { var d = Round(1); Sparkle(p + d * 1.5f + Vector3.up * .6f, Gold, d * R(2, 5) + Vector3.up * R(1, 4), R(.12f, .34f)); } }
+        float luckyAt = -9;
+        void Lucky(Vector3 p) { if (t - luckyAt < .8f) return; luckyAt = t; flash = 1; Ring(p + Vector3.up * .5f, Gold, 1, 7, .7f, 2.6f); Ring(new Vector3(p.x, Mathf.Max(sea, p.y * .3f) + .12f, p.z), Gold, 2, 26, 1.5f, 1.5f); Glow(p + Vector3.up * 1.5f, Gold, 7, 1.6f, .5f); for (int i = 0; i < 34; i++) { var d = Round(1); Sparkle(p + d * 1.5f + Vector3.up * .6f, Gold, d * R(2, 5) + Vector3.up * R(1, 4), R(.12f, .34f)); } }
         float Height(float pow) => Mathf.Lerp(1.1f, 12.5f, Mathf.Pow(Mathf.Clamp01(pow / 1.5f), 1.15f)) * (g.Temper == Temper.Steep ? 1.25f : g.Temper == Temper.Gentle ? .62f : 1) * (g.Recipe == Recipe.Runny ? 1.1f : g.Recipe == Recipe.Thick ? .85f : 1) * (deep ? .5f : 1);
         const float Fall = 7.2f;
         void Blob(Vector3 p, float h, float wide, float pow)
@@ -395,8 +396,10 @@ namespace NLS
         void Grow(float dt) { for (int i = vines.Count - 1; i >= 0; i--) { var v = vines[i]; v.T += dt; if (v.T > v.Life) { vines.RemoveAt(i); continue; } int h = (int)(Mathf.Min(1, v.T / v.Life * 1.8f) * (v.N - 1)); if (v.T < v.Life * .56f && R() < dt * 9) Sparkle(v.P[h], v.C, Ball() * .5f + Vector3.up * .5f, .16f); } }
 
         // ---------------------------------------------------------------- big shapes
+        float waveAt = -9, waveMax;
         void Wave(Vector3 p, float speed, float h, float max)
         {
+            if (t - waveAt < .8f && max <= waveMax * 1.3f) return; waveAt = t; waveMax = max;       // every opening goes off at once: one ring says it, five are a target
             int k = shocks[0].H <= shocks[1].H ? 0 : 1; shocks[k] = new Shock { P = p, R = 1, V = speed, H = h, Max = max }; float life = max / speed; p.y = sea + .09f; Ring(p, Foam, 1, max, life, 0, .6f * Mathf.Clamp01(.35f + h)); if (h > .2f) Ring(p + Vector3.up * .02f, Foam, .6f, max * .72f, life * 1.05f, 0, .18f);
             if (h > .24f) { wall = p; wallR0 = 1; wallV = speed * .92f; wallMax = max * .8f; wallH = 1.2f + h * 7; wallR.enabled = true; }
         }
@@ -585,7 +588,7 @@ namespace NLS
         /// <summary>An offering's worth, floating up. Those close together add up; never more than four at once.</summary>
         public void Pop(Vector3 p, double v)
         {
-            if (!(v > 0)) return; int near = -1; float best = pops.Count >= 4 ? 1e9f : 30; for (int i = 0; i < pops.Count; i++) { float d = (pops[i].P - p).sqrMagnitude + pops[i].T * 12; if (d < best && (pops[i].T < 1 || pops.Count >= 4)) { best = d; near = i; } }
+            if (!(v > 0) || Dev.NumsOff) return; int near = -1; float best = pops.Count >= 4 ? 1e9f : 30; for (int i = 0; i < pops.Count; i++) { float d = (pops[i].P - p).sqrMagnitude + pops[i].T * 12; if (d < best && (pops[i].T < 1 || pops.Count >= 4)) { best = d; near = i; } }
             if (near >= 0) { var q = pops[near]; q.V += v; q.T = Mathf.Min(q.T, .10f); q.S = "+" + Short(q.V); pops[near] = q; return; } pops.Add(new Num { P = p, V = v, S = "+" + Short(v) });
         }
         static readonly string[] Big3 = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" };

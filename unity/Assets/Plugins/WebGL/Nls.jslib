@@ -17,6 +17,8 @@ mergeInto(LibraryManager.library, {
   NlsQuery__deps: ['$nls'],
   NlsQuery: function () { return nls.text(location.search + (location.hash.indexOf('=') > 0 ? '&' + location.hash.slice(1) : '')); },
   NlsCalm: function () { try { return matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0; } catch (e) { return 0; } },
+  // The page keeps its picture up until the first scene is really drawn.
+  NlsShown: function () { try { if (window.kit && kit.shown) kit.shown(); } catch (e) {} },
   NlsHook__deps: ['$nls'],
   NlsHook: function () {
     if (nls.hooked) return; nls.hooked = true;

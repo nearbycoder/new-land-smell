@@ -17,7 +17,7 @@ namespace NLS
         public static Ui I; void Awake() { I = this; }
         public static event Action<bool> InsideOpen;                    // the camera or the sound may want to know
 
-        public Game G; public VisualElement Root, Safe, LHud, LCard, LPage, LTop, LWorld; public float S = 1, W = 1280, H = 720; public bool Narrow, Low; public Device Dev = Device.Mouse;
+        public Game G; public VisualElement Root, Safe, LHud, LCard, LPage, LTop, LWorld; public float S = 1, W = 1280, H = 720; public bool Narrow, Low; public Device Dev = Application.isMobilePlatform ? Device.Touch : Device.Mouse;
         public Hud Hud; public Cards Cards; public Pages Pages; public Under Under; public Snap Snap;
         PanelSettings ps; UIDocument doc; VisualElement ring, tiny; INav at; VisualElement atE; float ringAway, sTo; int lastW, lastH; float kWas = -1; bool hcWas, cuesWas; string classWas = ""; bool dirty = true; float navT; Vector2Int navWas; bool begun; double t;
         public Rect Inset;                                              // extra safe area for tests, in pixels: left, top, right, bottom
