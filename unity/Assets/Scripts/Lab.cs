@@ -11,7 +11,7 @@ namespace NLS
         public static readonly string[] Names = { "Procedural noise", "Normal maps", "Roughness maps", "Ambient occlusion", "Soft shadows", "Subsurface scattering", "Planar reflection", "Water caustics", "Fresnel rim light", "Volumetric fog", "Emissive bloom", "ACES tone mapping" };
         public static readonly string[] Notes =
         {
-            "Stains, drifts and speckle, so no surface is one flat colour", "Cracks and ropes in the rock that are not in the mesh", "Wet, dull and glassy within one stone", "Dark in the corners, where light has trouble getting in", "Shadow edges that blur as they should", "Light through leaves, wings, wax and wave crests",
+            "Stains, drifts and speckle, so no surface is one flat colour", "Cracks and ropes in the rock that are not in the mesh", "Wet, dull and glassy within one stone", "Dark in the corners, where light has trouble getting in", "The sun behind palms and huts, with edges that blur", "Light through leaves, wings, wax and wave crests",
             "The island, upside down in the sea", "Sunlight knitted into bright threads by the waves", "A thin edge of light that lifts things off the background", "Haze, depth and shafts of light", "Hot things glow past their edges", "Film-like contrast and gentle highlights"
         };
         static readonly bool[] on = { true, true, true, true, true, true, true, true, true, true, true, true };

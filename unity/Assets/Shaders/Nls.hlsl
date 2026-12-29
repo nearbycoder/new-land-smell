@@ -58,8 +58,7 @@ float Shadow(float3 ws)
     float3 s = mul(_MainLightWorldToShadow[k], float4(ws, 1)).xyz; if (s.z <= 0 || s.z >= 1) return 1;
     float2 px = _MainLightShadowmapSize.xy*_Look.z; float a;
     #define NLS_TAP(x, y) SAMPLE_TEXTURE2D_SHADOW(_MainLightShadowmapTexture, sampler_LinearClampCompare, float3(s.xy+px*float2(x, y), s.z))
-    if (_LabB.x < .5) { float2 z = _MainLightShadowmapSize.zw; a = SAMPLE_TEXTURE2D_SHADOW(_MainLightShadowmapTexture, sampler_LinearClampCompare, float3((floor(s.xy*z*.5)*2+1)/z, s.z)); a = step(.5, a); }
-    else
+    if (_LabB.x < .5) return 1;
     {
         a = (NLS_TAP(-.38, -.92)+NLS_TAP(.92, -.38)+NLS_TAP(.38, .92)+NLS_TAP(-.92, .38))*.25;
         UNITY_BRANCH if (_Look.w > 1.5) a = a*.5+(NLS_TAP(0, 0)+NLS_TAP(-1.7, -.7)+NLS_TAP(.7, -1.7)+NLS_TAP(1.7, .7)+NLS_TAP(-.7, 1.7))*.1;
@@ -92,7 +91,7 @@ half3 Caustic(float3 ws, half3 n)
     float2 a = q+w+float2(t, t*.6), b = q.yx*1.27+w.yx-float2(t*.8, -t*.9)+.37; float e = .0035+.0012*max(d, 0);
     half3 A, B; A.r = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, a+e).r; A.g = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, a).r; A.b = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, a-e).r;
     B.r = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, b+e).r; B.g = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, b).r; B.b = SAMPLE_TEXTURE2D(_Caustics, sampler_LinearRepeat, b-e).r;
-    half3 c = min(A, B); c = c*c*4.5; half amt = d > 0 ? saturate(d*2.2)*exp(-d*.13)*saturate(n.y*.8+.3) : saturate(1+d/1.6)*.4*saturate(1.2-n.y);
+    half3 c = min(A, B); c = c*c*11; half amt = d > 0 ? saturate(d*2.2)*exp(-d*.13)*saturate(n.y*.8+.3) : saturate(1+d/1.6)*.4*saturate(1.2-n.y);
     return c*amt*_SunCol.rgb*SunUnder(ws);
 }
 
@@ -117,7 +116,7 @@ half3 Surface(half3 alb, half3 n, half rough, half metal, half ao, half3 sss, ha
     if (trans > .001) { half wrap = saturate((nl+.5)/1.5)-saturate(nl), back = pow(saturate(dot(-v, normalize(L+n*.35))), 3); c += sss*_SunCol.rgb*lerp(.35, 1, sh)*so*trans*(wrap*.55+back*1.6+.12); }
     half3 amb = Ambient(n); c += dif*amb*occ;
     float3 r = reflect(-v, n); half fr = Pow4(1-nv)*(1-rough*.75); half3 env = lerp(SkyBase(r), amb, saturate(rough*1.5-.15)); c += env*(f0+(1-f0)*fr*.6)*occ*(1-rough*.45);
-    if (_LabC.x > .5) { half e = pow(1-nv, 3.5); c += e*_Look.y*occ*(_SunCol.rgb*.35*(.3+.7*sh)*saturate(nl*.6+.55)+_Horizon.rgb*.35)*(.3+.7*sqrt(max(alb, 1e-4))); }
+    if (_LabC.x > .5) { half e = pow(1-nv, 3.5); c += e*_Look.y*occ*(_SunCol.rgb*.5*(.3+.7*sh)*saturate(nl*.6+.55)+_Horizon.rgb*.35)*(.3+.7*sqrt(max(alb, 1e-4))); }
     half3 hot = LavaLight(ws, n); c += hot*(dif*occ+.045*Pow4(1-nv)+sss*trans*.2); return c;
 }
 

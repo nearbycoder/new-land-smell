@@ -50,10 +50,10 @@ Three kinds together: baked into the models, painted in the rock pictures, and w
 
 ## 05 Soft directional shadows
 
-One sun (or moon), up to four cascades that follow the zoom, nine filtered looks at the shadow map on a disc. The switch leaves one hard look on a coarse grid.
+One sun (or moon), up to four cascades that follow the zoom, nine filtered looks at the shadow map on a disc. The switch takes the shadows away.
 
 - **Where it lives:** `Shadow()` in `Nls.hlsl`; `Scripts/Tiers.cs` (`Fit`); `Scripts/Sky.cs` (`Shade`)
-- **Where to look:** The edges of the shadows of palms and huts on the ground.
+- **Where to look:** The ground under palms and huts, and the reef under the sea stacks.
 
 | On | Off |
 | --- | --- |

@@ -3,15 +3,15 @@
 # One line for each: number name act | commands before the world stops | yaw elevation distance x y z hour
 cd "$(dirname "$0")/.." || exit 1; B="${1:-build/out/linux/NewLandSmell.x86_64}"; [ -x "$B" ] || B=build/out/dev/NewLandSmell.x86_64; T="$PWD/build/shots/graphics"; mkdir -p "$T" docs/graphics; S="${SIZE:-1920x1080}"
 LIST='
-01 noise       2 | | 12 30 48 0 2 0 .42
+01 noise       2 | | 12 26 26 10 2 -10 .42
 02 normals     2 | | 12 22 20 4 2 -14 .36
-03 roughness   2 | | 12 20 22 4 1 -14 .30
-04 occlusion   2 | | 12 26 24 -8 2 -10 .42
-05 shadows     2 | | 12 34 22 -8 2 -10 .36
-06 scattering  2 | | 192 14 20 -8 3 -8 .30
+03 roughness   2 | | 12 14 16 8 1 -15 .31
+04 occlusion   2 | | 12 24 15 14 2 -8 .45
+05 shadows     2 | | 12 40 18 14 2 -8 .33
+06 scattering  2 | | 90 12 18 14 3 -4 .28
 07 reflection  2 | | 12 7 75 0 3 0 .42
-08 caustics    2 | | 12 40 34 6 0 -24 .46
-09 rim         2 | | 192 14 24 -8 3 -8 .70
+08 caustics    2 | | 12 42 18 8 0 -19 .5
+09 rim         2 | | 90 10 22 12 3 -4 .3
 10 fog         4 | | 12 9 95 0 4 0 .70
 11 bloom       2 | hold 1 3 -8; until band; release; wait 1.3 | 12 20 46 0 5 0 .92
 12 aces        2 | hold 1 3 -8; until band; release; wait 1.3 | 12 20 60 0 5 0 .70
