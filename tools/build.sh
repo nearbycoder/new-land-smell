@@ -28,6 +28,9 @@ go() {          # group, method, build target, more arguments
   local z; z=$(grep -ac "All SubShaders were stripped" "$ROOT/build/logs/$2.log" || true); [ "${z:-0}" = 0 ] || { echo "$z shaders lost all their SubShaders: the game would be black. Re-import the shaders of build/twin/$1 and build again"; [ $c != 0 ] || c=7; }; return $c
 }
 heavy() { [ "${KIT_LOCK_HELD:-}" = heavy ] && return 1; "$T/lock.sh" "$0" "$1" "${Q[@]}" $([ $HERE = 1 ] && echo --here) $([ $SET = 0 ] && echo --no-setup); exit $?; }
+turn() {        # our own place in the queue can go to another of our own jobs: echo web > build/.turn
+  local n; [ -s "$ROOT/build/.turn" ] || return 0; n=$(cat "$ROOT/build/.turn"); [ "$n" != "$1" ] || return 0; rm -f "$ROOT/build/.turn"; echo "this turn goes to $n"; exec "$0" "$n"
+}
 size() { du -sh --apparent-size "$1" 2>/dev/null | awk '{print "size " $1 "  " $2}'; }
 case "$W" in
   dev) go desktop Dev Linux64 && size "$KIT_OUT/dev";;
@@ -35,9 +38,9 @@ case "$W" in
   windows) go desktop Windows Win64 && size "$KIT_OUT/windows";;
   mac) go desktop Mac OSXUniversal && { "$T/macsign.sh" "$KIT_OUT"/mac/*.app || echo "mac: not signed, run tools/macsign.sh"; size "$KIT_OUT/mac"; };;
   desktop) "$0" linux "${ARGS[@]:1}" && "$0" windows "${ARGS[@]:1}" && "$0" mac "${ARGS[@]:1}";;
-  web) heavy web; if [ -s "$ROOT/build/.turn" ]; then N=$(cat "$ROOT/build/.turn"); rm -f "$ROOT/build/.turn"; echo "this turn goes to $N"; exec "$0" "$N"; fi      # our own place in the queue, another of our own jobs
+  web) heavy web; turn web
        go web Web WebGL && size "$KIT_OUT/web";;
-  android) heavy android; SLUG=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["slug"])' "$PROJ/kit.json"); eval "$("$T/android.sh" key "$SLUG")" || exit 1; go android Android Android && "$T/android.sh" scrub "$KIT_OUT/android/$SLUG.apk" "$SLUG" && "$T/android.sh" check "$KIT_OUT/android/$SLUG.apk";;
+  android) heavy android; turn android; SLUG=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["slug"])' "$PROJ/kit.json"); eval "$("$T/android.sh" key "$SLUG")" || exit 1; go android Android Android && "$T/android.sh" scrub "$KIT_OUT/android/$SLUG.apk" "$SLUG" && "$T/android.sh" check "$KIT_OUT/android/$SLUG.apk";;
   all) R=("${ARGS[@]}"); for i in "${!R[@]}"; do [ "${R[$i]}" = all ] && unset "R[$i]"; done
        "$0" web "${R[@]}" > "$ROOT/build/logs/all-web.txt" 2>&1 & A=$!; X=0; "$0" linux "${R[@]}" || X=1; "$0" windows "${R[@]}" || X=1; "$0" mac "${R[@]}" || X=1; "$0" android "${R[@]}" || X=1; wait $A || X=1; cat "$ROOT/build/logs/all-web.txt"; exit $X;;
   *) echo "unknown target $W"; exit 2;;

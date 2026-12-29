@@ -58,6 +58,7 @@ namespace NLS
 
         public void Reset(Game g) { shown = -1; goalWas = null; play = 0; erupts = 0; gained = 0; foreach (var r in reqs) r.El.RemoveFromHierarchy(); reqs.Clear(); reviews?.Clear(); Hint(null); Slow(g, true); }
         public void SetInside(bool on) { inInside = on; if (layer == null) return; right.See(!on); reqBox.See(!on); goalBox.parent.style.opacity = 1; goalBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; inBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; chips.parent.See(!on); if (on) Dim(false); }
+        double earned = -1, got, over; public double Pace => over > 8 ? got / over : 0;
         public void Refresh() => Slow(u.G, true);
         void Dim(bool on) => layer.EnableInClassList("dim", on);
 
@@ -66,6 +67,8 @@ namespace NLS
         {
             bool ttl = g.Phase == Phase.Title, live = g.Phase is Phase.Play or Phase.Free; layer.See(live || ttl || u.InsideIsOpen); tl.See(!ttl); bl.See(!ttl && !inInside); if (ttl) { inBox.See(false); book.See(false); Dim(false); } if (!live) { foreach (var q in pops) if (q.T > 0) { q.T = 0; q.L.See(false); } TitleHint(g); return; }
             press = g.Holding ? press + dt : 0; if (!inInside) Dim(press > .35f && !u.Modal); play += dt;
+            // what really came in lately, offerings of eruptions included: the upgrade cards reckon with it
+            if (earned < 0 || g.Earned < earned) { earned = g.Earned; got = over = 0; } if (!inInside && dt > 0) { double k = Math.Exp(-dt / 40); got = got * k + (g.Earned - earned); over = over * k + dt; } earned = g.Earned;
             // the counter runs after the real number: quickly when far behind, never backwards on a gain
             double to = g.Offerings; if (shown < 0) shown = to; double gap = to - shown; if (Math.Abs(gap) < .5 || gap < 0 && -gap < 1) shown = to; else shown += gap * (1 - Math.Exp(-dt * 9)); if ((tick -= dt) < 0) { tick = .05f; string s = Ink.N(Math.Floor(shown + .001)); if (s != lastSum) sum.text = lastSum = s; }
             if (pulse > 0) { pulse = Mathf.Max(0, pulse - dt * 4); float k = Prefs.Calm ? 1 : 1 + pulse * pulse * .09f; sum.style.scale = new Scale(new Vector2(k, k)); }
@@ -79,10 +82,10 @@ namespace NLS
 
         void Slow(Game g, bool all)
         {
-            slow = .25f; if (g == null || layer == null) return; string r = g.Rate > 0 ? $"+{Ink.N(g.Rate)} a second" : g.Offerings < 1 ? "offerings" : "offerings"; if (r != lastRate) rate.text = lastRate = r;
+            slow = .25f; if (g == null || layer == null) return; string r = g.Rate >= .05 ? $"+{Ink.N(g.Rate)} a second" : g.Offerings < 1 ? "offerings" : "offerings"; if (r != lastRate) rate.text = lastRate = r;
             // the first goal that is not done
             GoalView cur = null; var gs = g.Goals(); if (gs != null) foreach (var x in gs) if (!x.Done) { cur = x; break; }
-            goalBox.Show(cur != null && !inInside && (erupts > 0 || g.Earned > 0 || g.Act > 1 || g.Area > 0)); if (cur != null) { if (cur.Text != goalWas) { goalWas = cur.Text; goalT.text = cur.Text; } goalN.text = cur.Want > 1 ? Ink.N(Math.Min(cur.Have, cur.Want)) + " / " + Ink.N(cur.Want) : ""; goalIn.style.width = Length.Percent(Mathf.Clamp01((float)(cur.Have / Math.Max(1e-9, cur.Want))) * 100); }
+            goalBox.Show(cur != null && !inInside && (erupts > 0 || g.Earned > 0 || g.Act > 1 || g.Area > 0)); if (cur != null) { if (cur.Text != goalWas) { goalWas = cur.Text; greenGoal = g.Act == 1 && cur.Text.Contains("green"); goalT.text = cur.Text; } goalN.text = cur.Want > 1 ? Ink.N(Math.Min(cur.Have, cur.Want)) + " / " + Ink.N(cur.Want) : ""; goalIn.style.width = Length.Percent(Mathf.Clamp01((float)(cur.Have / Math.Max(1e-9, cur.Want))) * 100); }
             sleep.Show(g.CanSleep && !inInside);
             // what can be had inside
             int n = 0; bool any = false; firstUp = null; foreach (var d in Data.Ups) { var st = g.State(d.Id); if (st == UpState.Open) { any = true; n++; firstUp ??= d.Id; } else if (st is UpState.Maxed or UpState.Locked) any = true; }
@@ -147,7 +150,7 @@ namespace NLS
         // ---------------------------------------------------------------- hints
         void Learn(string id) { if (!learnt.Add(id)) return; PlayerPrefs.SetString("ui.learnt", string.Join(",", learnt)); if (hintId == id) Hint(null); }
         public void Forget() { learnt.Clear(); PlayerPrefs.DeleteKey("ui.learnt"); }
-        string forced; public void Force(string id) { forced = string.IsNullOrEmpty(id) || id == "none" ? null : id; Hint(forced); }
+        bool greenGoal; string forced; public void Force(string id) { forced = string.IsNullOrEmpty(id) || id == "none" ? null : id; Hint(forced); }
         void Hint(string id) { if (hintId == id) return; hintId = id; hintT0 = 0; if (id == null) { hint?.Show(false); return; } Words(); hint.See(true); hint.Show(true); }
         public void DeviceChanged() { if (hintId != null) Words(); }
         void Words()
@@ -164,6 +167,7 @@ namespace NLS
                 "steer" => (By("mouse", "hand", "W A S D", "pL"), By("Lava runs towards the pointer.", "Lava runs towards your finger.", "Lava runs where you push it.", "Lava runs where you push it.")),
                 "inside" => (By("inside", "inside", "I", "pX"), "Something inside you is loose. Go and look."),
                 "turn" => (By("mouse", "hand", "Q E", "pR"), By("Drag with the right button to look round.", "Two fingers turn and zoom.", "Turn the island.", "Turn the island.")),
+                "green" => (null, "Rock turns green by itself. Fresh lava burns that off, so aim somewhere else for a while."),
                 "ask" => (null, "Favours can wait for ever. Wave one away if you like."),
                 "recipe" => (By(null, null, "R", "pRB"), "Switch recipes whenever you like. It is free."),
                 "place" => (By("mouse", "hand", "Space", "pA"), u.G.Act == 3 ? "Press one of the dark shapes in the water." : "Press where the door should be."),
@@ -185,9 +189,9 @@ namespace NLS
             if (g.Holding && press > .7f && g.Pressure > .82f && erupts < 2 && !learnt.Contains("letgo")) { Hint("letgo"); return; }
             if (u.Cards.Busy) { if (hintId != null && hintId != "letgo") Hint(null); hintGap = Mathf.Max(hintGap, .8f); if (hintId == null) return; }                       // one line at a time
             if (hintId == "letgo" && !g.Holding) { Hint(null); hintGap = 2; if (erupts > 1) Learn("letgo"); }
-            if (hintId != null) { float max = hintId is "hold" ? 60 : hintId == "inside" ? 20 : 7; if (hintT0 > max) { string id = hintId; Hint(null); if (id != "hold" && id != "inside") Learn(id); hintGap = 6; } return; }
+            if (hintId != null) { float max = hintId is "hold" ? 60 : hintId == "inside" ? 20 : hintId == "green" ? 11 : 7; if (hintT0 > max) { string id = hintId; Hint(null); if (id != "hold" && id != "inside") Learn(id); hintGap = 6; } return; }
             if (hintGap > 0 || g.Holding) return;
-            if (!learnt.Contains("hold") && play > 4) Hint("hold"); else if (erupts >= 3 && !learnt.Contains("steer")) Hint("steer"); else if (afford > 0 && !learnt.Contains("inside")) Hint("inside"); else if (g.CanSleep && !learnt.Contains("sleep")) Hint("sleep"); else if (g.Requests.Count > 0 && !learnt.Contains("ask")) Hint("ask"); else if (recs.resolvedStyle.display == DisplayStyle.Flex && !learnt.Contains("recipe")) Hint("recipe"); else if (play > 100 && erupts > 8 && !learnt.Contains("turn")) Hint("turn");
+            if (!learnt.Contains("hold") && play > 4) Hint("hold"); else if (erupts >= 3 && !learnt.Contains("steer")) Hint("steer"); else if (afford > 0 && !learnt.Contains("inside")) Hint("inside"); else if (greenGoal && erupts >= 5 && !learnt.Contains("green")) Hint("green"); else if (g.CanSleep && !learnt.Contains("sleep")) Hint("sleep"); else if (g.Requests.Count > 0 && !learnt.Contains("ask")) Hint("ask"); else if (recs.resolvedStyle.display == DisplayStyle.Flex && !learnt.Contains("recipe")) Hint("recipe"); else if (play > 100 && erupts > 8 && !learnt.Contains("turn")) Hint("turn");
         }
     }
 }

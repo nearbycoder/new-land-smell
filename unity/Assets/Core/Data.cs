@@ -20,7 +20,7 @@ namespace NLS
                 "Eruptions are half as big again.", "Noticeably rude eruptions.", "The sea starts to step back when you breathe in.", "Whole headlands at a time.", "They can see it from the next island.", "They can hear it from the next island."),
             U("breath", 0, .24f, .24f, 1, 20, 6, null, false, "gas_cyst", "Deeper breath", "Pressure builds faster.",
                 "You fill up a quarter faster.", "Half as fast again.", "Hardly time to look at the view.", "In, out.", "You have the lungs of something much older."),
-            U("arm", 0, .78f, .22f, 1, 60, 7, "n:4", false, "root_bundle", "Longer arm", "Lava follows your finger further and harder.",
+            U("arm", 0, .78f, .22f, 1, 60, 7, "n:4", false, "root_bundle", "Longer arm", "Lava goes where you point, further and harder.",
                 "Lava leans when you point.", "It runs where you mean.", "It goes round corners.", "It would cross the room for you."),
             U("fountain", 0, .16f, .52f, 1, 130, 1, "throat", true, "valve_rock", "Fountain", "Aim close to the vent and it goes up instead of along: a wide splash on every side."),
             U("quick", 0, .84f, .50f, 1, 330, 1, "breath", true, "candle", "Quick temper", "A short tap now spits a neat hot blob to where you point. Good for gaps."),
@@ -112,7 +112,7 @@ namespace NLS
         public static MemDef Mem(string id) => Array.Find(Mems, m => m.Id == id);
 
         public static readonly ActDef[] Acts = {
-            new() { Id = "rock", Name = "First Rock", SeaDepth = 3, Line = "You are a volcano. It is your first day.", Goals = new[] { "area 1|Reach the air", "green 40|Something green", "people 1|A visitor", "area 700|700 square metres of land", "people 12|A village of 12" } },
+            new() { Id = "rock", Name = "First Rock", SeaDepth = 3, Line = "You are a volcano. It is your first day.", Goals = new[] { "area 1|Reach the air", "green 25|25 square metres of green", "people 1|A visitor", "area 700|700 square metres of land", "people 12|A village of 12" } },
             new() { Id = "island", Name = "The Island", SeaDepth = 6, Line = "A bigger sea, and you know how to do this now.", Goals = new[] { "area 900|900 square metres of land", "feats 5|Five kinds of place", "requests 7|Seven favours done", "area 2400|2,400 square metres of land", "people 100|A village of 100" } },
             new() { Id = "archipelago", Name = "The Archipelago", SeaDepth = 7, Line = "Four of you down there, by the feel of it. Three are still asleep.", Goals = new[] { "doors 3|Wake the three sleepers", "area 3000|3,000 square metres of land", "linked 3|Join three islands", "people 220|Neighbours, 220 of them", "area 5000|5,000 square metres of land" } },
             new() { Id = "coast", Name = "The Coast", SeaDepth = 7, Line = "There is a town here already. It has you on its charts as \"a nuisance\".", Goals = new[] { "wall 1|A breakwater for the harbour", "people 160|160 neighbours", "charts 3|See the harbour master's three charts", "area 3000|3,000 square metres of land", "festival 1|Be the festival" } },

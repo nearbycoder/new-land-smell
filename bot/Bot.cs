@@ -54,9 +54,11 @@ namespace NLS.Bots
         double t00; int ventsMost;
         void Sane() { ventsMost = Math.Max(ventsMost, g.Vents.Count); if (g.Vents.Count > 24) throw new Exception($"{g.Vents.Count} vents"); if (!double.IsFinite(g.Offerings) || !double.IsFinite(g.Rate) || !double.IsFinite(g.Earned) || !float.IsFinite(g.Area) || !float.IsFinite(g.Peak) || !float.IsFinite(g.Pressure) || !float.IsFinite(g.Depth) || g.Offerings < 0) throw new Exception($"a number went bad: offerings {g.Offerings} rate {g.Rate} area {g.Area} peak {g.Peak}"); if ((ticks & 1023) == 0) for (int i = 0; i < g.F.H.Length; i++) if (!float.IsFinite(g.F.H[i]) || !float.IsFinite(g.F.L[i]) || MathF.Abs(g.F.H[i]) > 500) throw new Exception("the ground went bad at cell " + i + ": " + g.F.H[i]); }
 
-        void RoundTrip()
+        int late; void RoundTrip()
         {
             var a = g.Save(); saveSize = a.Length; var h = Game.Load(a); var b = h.Save(); if (!a.AsSpan().SequenceEqual(b)) { int d = 0; var ra = SaveCodec.Unpack(a); var rb = SaveCodec.Unpack(b); while (d < ra.Length && d < rb.Length && ra[d] == rb[d]) d++; if (ra.Length != rb.Length || d < ra.Length - 1100000) Fails.Add($"save, load, save again is not the same (byte {d} of {ra.Length} and {rb.Length})"); else log.AppendLine($"        (second save differs from byte {d}: ground is stored to 2 mm)"); }
+            // The rate is counted twice a second, so the live game may still show the old one just after a change: then both run on for a second and must agree.
+            if (Math.Abs(h.Rate - g.Rate) > g.Rate * .12) { late++; for (int i = 0; i < 30; i++) { g.In = default; h.In = default; g.Tick(); h.Tick(); } }
             if (Math.Abs(h.Area - g.Area) > 3 + g.Area * .004 * Game.FieldEvery || Math.Abs(h.Rate - g.Rate) > g.Rate * .12 /* counted twice a second, so the live one may be half a second old */ || h.People != g.People) Fails.Add($"the loaded game is not the saved one: area {g.Area}/{h.Area} rate {g.Rate}/{h.Rate} people {g.People}/{h.People}");
             var t = SaveCodec.FromText("  hello " + SaveCodec.ToText(a) + "\n"); if (!t.AsSpan().SequenceEqual(a)) Fails.Add("text export does not come back"); h.Events.Clear();
             // the same hand on the saved game and on the loaded one: both must go the same way (ground is stored to 2 mm, so to the metre, not to the bit)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Machine-wide semaphore for heavy builds: tools/lock.sh <command...>   waits for one of SLOTS (2) places, runs the command, gives the place back.
 # First come, first served: each waiter holds a ticket, and only the oldest living ticket may take a place. KIT_LOCK_FIRST=1 goes to the front.
-#   KIT_LOCK_NAME=heavy  KIT_SLOTS=2  KIT_LOCK_WAIT=3600 (seconds, then gives up)      tools/lock.sh --status shows who has a place
+#   KIT_LOCK_NAME=heavy  KIT_SLOTS=2  KIT_LOCK_WAIT=14400 (seconds, then gives up)      tools/lock.sh --status shows who has a place
 . "$(dirname "$0")/os.sh"
 D="$HOME/idle8/locks"; mkdir -p "$D"; N="${KIT_LOCK_NAME:-heavy}"; S="${KIT_SLOTS:-2}"
 if [ "${1:-}" = --status ]; then for i in $(seq 1 "$S"); do f="$D/$N.$i"; if flock -n "$f" true 2>/dev/null; then echo "$N.$i free"; else echo "$N.$i $(cat "$f.who" 2>/dev/null)"; fi; done
@@ -24,5 +24,5 @@ while :; do
   done
   fi
   [ $SAID = 1 ] || { echo "lock: both $N places are taken, waiting"; "$0" --status; SAID=1; }
-  [ $(($(date +%s) - T0)) -lt "${KIT_LOCK_WAIT:-3600}" ] || { echo "lock: gave up"; exit 75; }; sleep 3
+  [ $(($(date +%s) - T0)) -lt "${KIT_LOCK_WAIT:-14400}" ] || { echo "lock: gave up"; exit 75; }; sleep 3
 done

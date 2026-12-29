@@ -164,7 +164,7 @@ namespace NLS
             goalT -= Dt; if (goalT > 0 || Phase == Phase.Free) return; goalT = .5f; ActFacts();
             for (int i = 0; i < goalArr.Length; i++)
             {
-                var g = goalArr[i]; double have = GoalHave(goalKind[i]); if (g.Done) { g.Have = g.Want; continue; } g.Have = have;
+                var g = goalArr[i]; double have = GoalHave(goalKind[i]); if (g.Done) { g.Have = g.Want; continue; } if (goalKind[i] == "green") have = Math.Max(have, g.Have); g.Have = have;      // the greenest it has been: burning some off does not take it back
                 if (have + (goalKind[i] == "depth" ? .5 : 0) < g.Want) continue;
                 g.Done = true; g.Have = g.Want; Emit(EvKind.Goal, VX(0), Peak, VZ(0), i, i, g.Text); if (ActTime > 2) Pay(Income(20), VX(0), Peak, VZ(0), "trophy");
             }
