@@ -148,6 +148,8 @@ namespace NLS
                 case "text": Prefs.TextSize = F(A(1), 1); Prefs.Set(); break;
                 case "pilot": if (A(1) == "off") Pilot.Stop(); else Pilot.Go(F(A(1), 8)); break;
                 case "shot": if (I) I.StartCoroutine(I.Snap(A(1) == "" ? "shot" : A(1), false)); break;
+                case "inside": if (A(1) == "off") Ui.I?.CloseInside(); else Ui.I?.OpenInside(A(1) == "" ? null : A(1)); break;      // inside [upgrade id]: that room and that bud
+                case "room": Inside.I?.Focus((int)F(A(1))); break;
                 case "size": { var p = A(1).Split('x'); Screen.SetResolution((int)F(p[0]), (int)F(p[1]), false); break; }
                 case "write": File.WriteAllBytes(A(1), Store.Bytes(g)); said = "wrote " + A(1); break;
                 case "stats": break;

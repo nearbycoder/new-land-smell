@@ -80,7 +80,7 @@ namespace NLS
         void Marks()
         {
             if (elderN < Data.ElderLines.Length && Depth <= Data.ElderLines[elderN].depth && Climax == 0) { var l = Data.ElderLines[elderN]; elderN++; bool old = l.depth <= 2200; if (l.depth > BreakDepth || lv[ULast] > 0) Emit(old ? EvKind.ElderSpeaks : EvKind.Say, ElderX, ElderY + 6, ElderZ, l.depth, elderN - 1, l.line); else elderN--; }
-            int m = (int)((DeepMetres - Depth) / 250); if (m > deepMarks) { deepMarks = m; Emit(EvKind.DepthMark, VX(0), VY(0), VZ(0), DeepMetres - m * 250, m); Pay(Income(15), VX(0), VY(0), VZ(0), "pearl"); }
+            int m = (int)((DeepMetres - Depth) / 200); if (m > deepMarks) { deepMarks = m; Emit(EvKind.DepthMark, VX(0), VY(0), VZ(0), DeepMetres - m * 200, m, m is 5 or 10 or 15 or 20 ? null : (DeepMetres - m * 200).ToString("#,0", System.Globalization.CultureInfo.InvariantCulture) + " metres to go."); Pay(Income(12), VX(0), VY(0), VZ(0), "pearl"); }
             if (Depth < 360 && Once("boats")) Boats();
         }
         /// <summary>Everybody from every island, in whatever floats.</summary>
