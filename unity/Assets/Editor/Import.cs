@@ -38,7 +38,7 @@ public sealed class Import : AssetPostprocessor
     {
         t.maxTextureSize = desk;
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = desk, format = TextureImporterFormat.BC7, compressionQuality = 50 });
-        bool phone = EditorUserBuildSettings.webGLBuildSubtarget == WebGLTextureSubtarget.ASTC;
+        bool phone = t.GetPlatformTextureSettings("WebGL").format.ToString().StartsWith("ASTC");      // Build.Textures asks for the phone half by name
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "WebGL", overridden = true, maxTextureSize = web, format = phone ? (fine ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6) : fine ? TextureImporterFormat.BC7 : TextureImporterFormat.DXT5, compressionQuality = 50 });
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = web, format = fine ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6, compressionQuality = 50 });
     }
