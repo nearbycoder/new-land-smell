@@ -27,7 +27,7 @@ namespace NLS
         static Vector3 C(uint hex, float k = 1) { var c = new Color32((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, 255); Color l = ((Color)c).linear; return new Vector3(l.r, l.g, l.b) * k; }
         static Key K(uint zen, uint hor, uint gnd, uint sun, float sunK, uint glow, float glowK, uint lit, uint dark, uint shallow, uint deep, float density, float cover, float stars, float ev, float amb) => new()   // the film response eats shadows, so sky light and exposure are raised for all of them here, most of all at night
         {
-            Zenith = C(zen), Horizon = C(hor), Ground = C(gnd), Sun = C(sun, sunK), Glow = C(glow, glowK), Fog = C(hor), CloudLit = C(lit), CloudDark = C(dark), Shallow = C(shallow), Deep = C(deep), Density = density, Falloff = .045f, Shaft = .9f, Cover = cover, Stars = stars, Ev = ev + (stars > .5f ? .75f : .4f), Ambient = amb * (stars > .5f ? 1.75f : 1.5f), Contrast = 4, Saturation = 8, Rim = 1
+            Zenith = C(zen), Horizon = C(hor), Ground = C(gnd), Sun = C(sun, sunK), Glow = C(glow, glowK), Fog = C(hor), CloudLit = C(lit), CloudDark = C(dark), Shallow = C(shallow), Deep = C(deep), Density = density, Falloff = .045f, Shaft = .9f, Cover = cover, Stars = stars, Ev = ev + (stars > .5f ? .75f : .25f), Ambient = amb * (stars > .5f ? 1.75f : 1.35f), Contrast = 12, Saturation = 12, Rim = 1
         };
 
         // [act][dawn, day, dusk, night]. Acts 1 to 4; the deep has its own scale by depth, and the ending is the first dawn again.
@@ -35,31 +35,31 @@ namespace NLS
         {
             new[]
             {   // First Rock: pearl dawn into a clear morning
-                K(0x7F9CC0, 0xF7D3C0, 0x4A5560, 0xFFD2A6, 2.1f, 0xFFB38A, .75f, 0xFFE9DA, 0xA9A6BC, 0x4FB3AE, 0x1C5F82, .0032f, .46f, .05f, .45f, .95f),
-                K(0x2F78C8, 0xBFE3EE, 0x3E5560, 0xFFF0D8, 2.9f, 0xFFF3DC, .30f, 0xFFFFFF, 0x9FB6CC, 0x3FC4BC, 0x0C527E, .0019f, .42f, 0, .35f, .92f),
-                K(0x5A6CAE, 0xF9B58C, 0x494652, 0xFFA468, 2.3f, 0xFF8A52, .95f, 0xFFD0A8, 0x8C7C9C, 0x58B4BC, 0x23608C, .0030f, .48f, .06f, .50f, .95f),
+                K(0x6A90C4, 0xF2C2AA, 0x4A5560, 0xFFCB9A, 2.3f, 0xFFA878, .75f, 0xFFE6D4, 0x9E9FBC, 0x46B4AE, 0x1A5F86, .0014f, .46f, .05f, .20f, .95f),
+                K(0x2F78C8, 0xBFE3EE, 0x3E5560, 0xFFF0D8, 2.9f, 0xFFF3DC, .30f, 0xFFFFFF, 0x9FB6CC, 0x3FC4BC, 0x0C527E, .0013f, .42f, 0, .35f, .92f),
+                K(0x5A6CAE, 0xF9B58C, 0x494652, 0xFFA468, 2.3f, 0xFF8A52, .95f, 0xFFD0A8, 0x8C7C9C, 0x58B4BC, 0x23608C, .0019f, .48f, .06f, .50f, .95f),
                 K(0x0E2148, 0x345583, 0x152238, 0xA9C6FF, .62f, 0x8FB0FF, .10f, 0x5F7EAE, 0x1B2C4E, 0x2A8C9C, 0x0E3E6C, .0024f, .36f, 1, 1.05f, 1.35f)
             },
             new[]
             {   // The Island: trade-wind day, cobalt and lime, amber evenings
-                K(0x5C8ACB, 0xFFCFA0, 0x4A5358, 0xFFC78C, 2.3f, 0xFFA868, .80f, 0xFFE3C4, 0x98A2BE, 0x4CC4B6, 0x1A5C88, .0028f, .50f, .04f, .42f, .95f),
-                K(0x1A5FC6, 0xA6DBEC, 0x3C5650, 0xFFEFCF, 3.1f, 0xFFF0D0, .28f, 0xFFFFFF, 0x93AFCB, 0x2FC9BE, 0x094E90, .0015f, .50f, 0, .32f, .90f),
-                K(0x46569E, 0xFF9E48, 0x4C4146, 0xFF8E3A, 2.6f, 0xFF7A28, 1.15f, 0xFFC27E, 0x86688A, 0x58B8BE, 0x265A90, .0027f, .52f, .08f, .48f, .92f),
+                K(0x5C8ACB, 0xFFCFA0, 0x4A5358, 0xFFC78C, 2.3f, 0xFFA868, .80f, 0xFFE3C4, 0x98A2BE, 0x4CC4B6, 0x1A5C88, .0016f, .50f, .04f, .42f, .95f),
+                K(0x1A5FC6, 0xA6DBEC, 0x3C5650, 0xFFEFCF, 3.1f, 0xFFF0D0, .28f, 0xFFFFFF, 0x93AFCB, 0x2FC9BE, 0x094E90, .0011f, .50f, 0, .32f, .90f),
+                K(0x46569E, 0xFF9E48, 0x4C4146, 0xFF8E3A, 2.6f, 0xFF7A28, 1.15f, 0xFFC27E, 0x86688A, 0x58B8BE, 0x265A90, .0018f, .52f, .08f, .48f, .92f),
                 K(0x0A1E4C, 0x2E568C, 0x132438, 0xA6C6FF, .66f, 0x8AAEFF, .10f, 0x587CB2, 0x182A50, 0x268EA4, 0x0D3C70, .0020f, .40f, 1, 1.05f, 1.35f)
             },
             new[]
             {   // The Archipelago: late gold over turquoise shoals
-                K(0x6C8CC4, 0xFFC795, 0x54524C, 0xFFC07C, 2.5f, 0xFFA45C, .90f, 0xFFE0B8, 0xA595AE, 0x50CCB8, 0x1C6888, .0030f, .44f, .05f, .40f, .95f),
-                K(0x2C80C6, 0xEFE2B8, 0x55604E, 0xFFE2A6, 3.1f, 0xFFDFA0, .50f, 0xFFF8E4, 0xA8B2BC, 0x35D6C4, 0x08627E, .0021f, .40f, 0, .30f, .92f),
-                K(0x5A4C94, 0xFF8748, 0x4E3E48, 0xFF8440, 2.6f, 0xFF6A2C, 1.25f, 0xFFB27C, 0x7E5C88, 0x58BEC0, 0x2E5C92, .0030f, .50f, .10f, .48f, .94f),
+                K(0x6C8CC4, 0xFFC795, 0x54524C, 0xFFC07C, 2.5f, 0xFFA45C, .90f, 0xFFE0B8, 0xA595AE, 0x50CCB8, 0x1C6888, .0018f, .44f, .05f, .40f, .95f),
+                K(0x2C80C6, 0xEFE2B8, 0x55604E, 0xFFE2A6, 3.1f, 0xFFDFA0, .50f, 0xFFF8E4, 0xA8B2BC, 0x35D6C4, 0x08627E, .0014f, .40f, 0, .30f, .92f),
+                K(0x5A4C94, 0xFF8748, 0x4E3E48, 0xFF8440, 2.6f, 0xFF6A2C, 1.25f, 0xFFB27C, 0x7E5C88, 0x58BEC0, 0x2E5C92, .0019f, .50f, .10f, .48f, .94f),
                 K(0x141C50, 0x46568C, 0x1A2238, 0xB4C4FF, .66f, 0x9AAAFF, .12f, 0x6C7CB4, 0x222850, 0x2A98A6, 0x123F74, .0022f, .38f, 1, 1.05f, 1.35f)
             },
             new[]
             {   // The Coast: storm slate, brass light, violet ash
-                K(0x5E6A80, 0xD9B99A, 0x46464C, 0xFFC68E, 1.7f, 0xF0A468, .60f, 0xE8CDB0, 0x70728A, 0x5AA4A4, 0x225266, .0048f, .72f, .02f, .50f, 1.0f),
-                K(0x4E6276, 0xC6BE9E, 0x474C4C, 0xFFE2A8, 2.2f, 0xF4D48C, .45f, 0xEFE6CC, 0x6C7884, 0x54AEA8, 0x1B566C, .0042f, .74f, 0, .42f, 1.0f),
-                K(0x4C4468, 0xDE8C58, 0x443A44, 0xFF9450, 2.1f, 0xF07038, .90f, 0xE8A884, 0x5C4E74, 0x5C9CA6, 0x2C4A74, .0050f, .74f, .04f, .55f, 1.0f),
-                K(0x141634, 0x443E66, 0x1C1C2E, 0xB8B4F0, .50f, 0x9A90E0, .12f, 0x645E90, 0x201E3C, 0x30808E, 0x162F58, .0036f, .66f, .55f, 1.15f, 1.45f)
+                K(0x5E6A80, 0xD9B99A, 0x46464C, 0xFFC68E, 1.7f, 0xF0A468, .60f, 0xE8CDB0, 0x70728A, 0x5AA4A4, 0x225266, .0028f, .72f, .02f, .50f, 1.0f),
+                K(0x4E6276, 0xC6BE9E, 0x474C4C, 0xFFE2A8, 2.2f, 0xF4D48C, .45f, 0xEFE6CC, 0x6C7884, 0x54AEA8, 0x1B566C, .0023f, .74f, 0, .42f, 1.0f),
+                K(0x4C4468, 0xDE8C58, 0x443A44, 0xFF9450, 2.1f, 0xF07038, .90f, 0xE8A884, 0x5C4E74, 0x5C9CA6, 0x2C4A74, .0030f, .74f, .04f, .55f, 1.0f),
+                K(0x141634, 0x443E66, 0x1C1C2E, 0xB8B4F0, .50f, 0x9A90E0, .12f, 0x645E90, 0x201E3C, 0x30808E, 0x162F58, .0024f, .66f, .55f, 1.15f, 1.45f)
             }
         };
         // The deep, by metres of water over the summit: black, ember and cyan, then blue, then light.
@@ -151,7 +151,7 @@ namespace NLS
             bool isNight = up < -.12f; Night = 1 - S(-.30f, .02f, up); float hand = isNight ? S(-.12f, -.24f, up) : S(-.12f, .02f, up); SunDir = isNight ? moon : sun;
             if (under) { SunDir = new Vector3(.24f, .94f, .24f).normalized; hand = 1; Night = 0; }
             // Rain: the light goes flat and grey, the air thickens.
-            if (rain > .01f && !under) { float grey(Vector3 c) => c.x * .3f + c.y * .5f + c.z * .2f; Vector3 G(Vector3 c, float a, float b) => Vector3.Lerp(c, Vector3.one * grey(c), rain * a) * (1 - rain * b); k.Sun = G(k.Sun, .4f, .55f); k.Zenith = G(k.Zenith, .55f, .25f); k.Horizon = G(k.Horizon, .5f, .15f); k.Glow *= 1 - .7f * rain; k.CloudLit = G(k.CloudLit, .6f, .35f); k.CloudDark = G(k.CloudDark, .5f, .3f); k.Cover = Mathf.Lerp(k.Cover, .92f, rain * .8f); k.Density *= 1 + 1.6f * rain; k.Stars *= 1 - rain; k.Fog = k.Horizon; }
+            if (rain > .01f && !under) { float grey(Vector3 c) => c.x * .3f + c.y * .5f + c.z * .2f; Vector3 G(Vector3 c, float a, float b) => Vector3.Lerp(c, Vector3.one * grey(c), rain * a) * (1 - rain * b); k.Sun = G(k.Sun, .4f, .38f); k.Zenith = G(k.Zenith, .55f, .25f); k.Horizon = G(k.Horizon, .5f, .15f); k.Glow *= 1 - .7f * rain; k.CloudLit = G(k.CloudLit, .6f, .35f); k.CloudDark = G(k.CloudDark, .5f, .3f); k.Cover = Mathf.Lerp(k.Cover, .92f, rain * .8f); k.Density *= 1 + .8f * rain; k.Stars *= 1 - rain; k.Fog = k.Horizon; }
             k.Sun *= hand; Now = k; Light.transform.rotation = Quaternion.LookRotation(-SunDir); var lc = new Color(k.Sun.x, k.Sun.y, k.Sun.z); float top = Mathf.Max(lc.maxColorComponent, .02f); Light.color = (lc / top).gamma; Light.intensity = top; Light.shadows = Lab.On(Lab.Shadows) ? LightShadows.Soft : LightShadows.Hard;
 
             float t = Mathf.Repeat(Time.time, 7200); Shader.SetGlobalFloat(Id("_T"), t); Shader.SetGlobalFloat(Id("_SeaY"), seaY); Shader.SetGlobalFloat(Id("_Under"), Under);

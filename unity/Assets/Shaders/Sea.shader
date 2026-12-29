@@ -82,7 +82,7 @@ Shader "NLS/Sea"
 
                 // ---- what lies under it
                 half3 inside = lerp(shallow, deepc, saturate(1-exp(-depth*.34)))*(sun*.34*saturate(_SunDir.y*1.4+.25)+sky*.75);
-                half murk = NoiseLod(p*.018+_T*.003, 0).r; inside *= .82+.36*murk; float path = max(depth, 0)/max(v.y, .3);
+                half murk = NoiseLod(p*.018+_T*.003, 0).r; inside *= .92+.16*murk; float path = max(depth, 0)/max(v.y, .3);
             #if _LITE
                 half3 t = exp(-path*sigma*body); half see = t.g*(1-far); half3 under = inside*(1-see);
             #else
@@ -91,7 +91,7 @@ Shader "NLS/Sea"
             #endif
 
                 // ---- what stands over it
-                float nv = saturate(dot(n, v)); float3 r = reflect(-v, n); r.y = abs(r.y)+.004; half F = .02+.98*pow(1-max(nv, .05), 5); F = lerp(F, min(F, .62), 1-near*.5)*(1-rough*.35); half3 over = SkyBase(normalize(r));
+                float nv = saturate(dot(n, v)); float3 r = reflect(-v, n); r.y = abs(r.y)+.004; half F = .02+.98*pow(1-max(nv, .05), 5); F = lerp(F, min(F, .62), 1-near*.5)*(1-rough*.35); half3 over = SkyBase(normalize(float3(r.x, r.y*1.5+.07, r.z)));  // a little higher in the sky than the true mirror: deeper blue, less milk
             #if !_POOL
                 if (_MirrorOn > .5 && _LabB.z > .5)
                 {   // the camera under the sea was turned over, not mirrored, so its picture is read right to left
@@ -116,9 +116,9 @@ Shader "NLS/Sea"
 
                 // ---- foam: lines that walk to the shore and break up into lace, a seam where water meets rock, caps far out
                 float lines = 0, wob = NoiseLod(p*.045, 0).r*5+NoiseLod(p*.17, 0).g*1.4; float ph = shore*1.25+wob-_T*.85; float s1 = frac(ph*.15915494), runs = smoothstep(.62, .93, s1)*smoothstep(1, .965, s1); lines = runs*exp(-shore*.20)*smoothstep(.15, 1.2, shore);
-                float seam = exp(-shore*2.1)*(.75+.25*sin(_T*1.1+wob*2)), wash = exp(-shore*.55)*.42*(.6+.4*sin(_T*.85-shore*1.25-wob+1.2)); float caps = smoothstep(.66-.20*_SeaP.y, .92, NoiseLod(p*.021+_T*float2(.004, .002), 0).g)*smoothstep(.10, .42, i.up.x+n1.b*.12-.1)*(.25+.75*_SeaP.y)*smoothstep(3, 9, depth);
+                float seam = exp(-shore*2.1)*(.75+.25*sin(_T*1.1+wob*2)), wash = exp(-shore*.55)*.42*(.6+.4*sin(_T*.85-shore*1.25-wob+1.2)); float caps = smoothstep(.66-.20*_SeaP.y, .92, NoiseLod(p*.021+_T*float2(.004, .002), 0).g)*smoothstep(.10, .42, i.up.x+n1.b*.12-.1)*(.25+.75*_SeaP.y)*smoothstep(3, 9, depth)*.55;
                 half4 f1 = SAMPLE_TEXTURE2D(_FoamTex, sampler_LinearRepeat, p*.115+n.xz*.10+_T*float2(.006, .004)), f2 = SAMPLE_TEXTURE2D(_FoamTex, sampler_LinearRepeat, p.yx*.27-_T*.008); half lace = saturate(f1.a*1.1+f2.a*.45), bub = f2.g;
-                float amt = saturate(seam+lines*1.25+wash+caps+warm*.12*exp(-shore*.4)); half foam = saturate(smoothstep(1-amt*1.05, 1.22-amt*.75, lace*.72+bub*.28)*(.35+.65*amt)+smoothstep(.72, 1.1, amt)*.8);
+                float amt = saturate(seam+lines*1.25+wash+caps+warm*.12*exp(-shore*.4)); half foam = saturate(smoothstep(1-amt*1.05, 1.22-amt*.75, lace*.72+bub*.28)*(.35+.65*amt)+smoothstep(.5, 1.2, amt)*.8);
                 half3 fc = half3(.90, .95, .95)*(sun*(.35+.55*saturate(_SunDir.y))+sky*.85)+heat*.5; c = lerp(c, fc, foam*.92); see *= 1-foam*.92;
             #else
                 half edge = exp(-depth*14); c = lerp(c, half3(.8, .9, .85)*(sun*.5+sky*.8), edge*.35); c += hot*.05;

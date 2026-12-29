@@ -88,7 +88,7 @@ namespace NLS
 
             Hand.Fill(ref G.In);
             if (!Paused) Steps(dt * Speed);
-            Alpha = Mathf.Clamp01(acc / Game.Dt);
+            Alpha = Mathf.Clamp01(acc / Game.Dt); if (G.Phase == Phase.Title && G.Vents.Count > 0) G.Vents[0].Glow = .6f + .25f * Mathf.Sin(RealTime * 1.8f);      // something under the water, breathing
 
             Evs.Clear(); if (G.Events.Count > 0) { Evs.AddRange(G.Events); G.Events.Clear(); }
             for (int i = 0; i < order.Count; i++) { try { order[i].Frame(G, dt, Alpha); } catch (Exception e) { Oops(order[i].GetType().Name + ".Frame", e); } }

@@ -1,6 +1,6 @@
 # Graphics: twelve techniques, each with a switch
 
-Every technique below runs in the shipped game, on desktop, web and phone. Settings, "Graphics lab", turns each one off and on while you play. The pictures come straight from the game: one frozen moment, one camera, only the switch differs. Nothing was retouched.
+Every technique below is in the shipped game, on desktop, web and phone, from Medium quality up. On Low the reflection of the island, the light shafts and screen-space occlusion are left out to keep old machines quick. Settings, "Graphics lab", turns each one off and on while you play. The pictures come straight from the game: one frozen moment, one camera, only the switch differs. Nothing was retouched.
 
 The switches are in `Scripts/Lab.cs` (`Lab.Set(int, bool)`, or `-lab N off` on the command line, counted from 0). It hands three vectors to every shader (`_LabA`, `_LabB`, `_LabC`). Shared light and air live in `Shaders/Nls.hlsl`. All paths are under `unity/Assets/`. To take the pictures again: `tools/graphics.sh`.
 

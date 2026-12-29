@@ -260,7 +260,7 @@ namespace NLS
         int stampW;
         void Census()
         {
-            stampW++; if (g.Act == 5) { Deep(); } else
+            stampW++; if (g.Act == 5 && g.Phase == Phase.Play && g.Depth > 1) { Deep(); } else
             {
                 float area = g.Area; var v = Vent(Vector3.zero); if (area > 6) Want("gull", Mathf.Clamp(1 + (int)(area / 260), 1, 5), v.x, v.z, 9 + Mathf.Sqrt(area) * .35f, -2); if (g.Green > .22f && area > 60) Want("butterfly", Mathf.Clamp((int)(area * g.Green / 130), 2, 12), v.x, v.z, Mathf.Sqrt(area) * .45f, -3);
                 if (g.Act >= 2 && g.Act < 5) Want("manta", 2, v.x - 24, v.z + 20, 14, -4); Want("dolphin", g.Act is 1 or 3 or 4 ? 3 : 2, v.x + 34, v.z - 26, 14, -5);

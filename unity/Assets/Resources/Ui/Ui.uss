@@ -2,7 +2,7 @@
 .nls { -unity-font-definition: url("../../Fonts/Text.ttf"); color: rgb(43, 33, 28); letter-spacing: 0; }
 .nls Label { margin: 0; padding: 0; white-space: nowrap; }
 .nls .wrap { white-space: normal; }
-.d { -unity-font-definition: url("../../Fonts/Display.ttf"); }
+.d { -unity-font-definition: url("../Fonts/Display.ttf"); }
 .b { -unity-font-definition: url("../../Fonts/TextBold.ttf"); }
 .row { flex-direction: row; align-items: center; }
 .fill { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }

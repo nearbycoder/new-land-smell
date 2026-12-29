@@ -81,13 +81,13 @@ namespace NLS
             if (!deep) for (int z = 1; z < Field.N; z += 3) for (int x = 1; x < Field.N; x += 3) { int i = z * Field.N + x; if (f.M[i] == Mat.Old || f.H[i] + f.L[i] <= sea) continue; float wx = Field.WX(x), wz = Field.WX(z); sx += wx; sz += wz; sr += wx * wx + wz * wz; n++; }
             Vector2 v = Vector2.zero; int k = 0; float vy = -999; for (int i = 0; i < g.Vents.Count; i++) { var e = g.Vents[i]; if (!e.Open || e.Kind == 3) continue; v += new Vector2(e.X, e.Z); k++; if (i == 0) vy = e.Y; }
             if (k > 0) v /= k; if (vy < -900) vy = f.Top(v.x, v.y);
-            if (n < 6) { midTo = new Vector3(v.x, 0, v.y); sizeTo = 11; tallTo = 0; }
+            if (n < 6) { midTo = new Vector3(v.x, 0, v.y); sizeTo = 10; tallTo = 0; }
             else
             {
-                float mx = (float)(sx / n), mz = (float)(sz / n); float rms = Mathf.Sqrt(Mathf.Max(0, (float)(sr / n) - mx * mx - mz * mz)); midTo = new Vector3(mx, 0, mz); sizeTo = rms * 1.5f + 5.5f; tallTo = Mathf.Max(0, g.Peak);
+                float mx = (float)(sx / n), mz = (float)(sz / n); float rms = Mathf.Sqrt(Mathf.Max(0, (float)(sr / n) - mx * mx - mz * mz)); midTo = new Vector3(mx, 0, mz); sizeTo = rms * 1.5f + 4; tallTo = Mathf.Max(0, g.Peak);
             }
             for (int i = 0; i < g.Vents.Count; i++) { var e = g.Vents[i]; if (e.Open && e.Kind != 3) sizeTo = Mathf.Max(sizeTo, new Vector2(e.X - midTo.x, e.Z - midTo.z).magnitude + 5); }
-            sizeTo = Mathf.Clamp(sizeTo, 11, 58);
+            sizeTo = Mathf.Clamp(sizeTo, 10, 58);
             if (g.Act == 5 && !deep && g.Phase == Phase.Play) sizeTo = Mathf.Max(sizeTo, 36);      // the breakthrough: everybody's boats are in the picture
             if (deep) { midTo = new Vector3(v.x, vy - sea, v.y); sizeTo = Mathf.Lerp(26, 20, Mathf.Clamp01(g.Depth / 4000)); tallTo = 0; }
         }
@@ -97,16 +97,16 @@ namespace NLS
 
         // ---- the lens: long, a little wider when far and when the picture is narrow
         float Aspect => Mathf.Max(.3f, (float)Cam.pixelWidth / Mathf.Max(1, Cam.pixelHeight));
-        float Lens(float d) { float f = Mathf.Lerp(23, 28, Mathf.InverseLerp(30, 170, d)); float a = Aspect; if (a < 1) f = Mathf.Lerp(f, 44, Mathf.InverseLerp(1, .45f, a)); return f + TryLens; }
-        float Elev(float d) => Mathf.Lerp(27, 31, Mathf.InverseLerp(Near, 60, d)) - Mathf.InverseLerp(110, 200, d) * 9 + TryElev;
+        float Lens(float d) { float f = Mathf.Lerp(30, 34, Mathf.InverseLerp(30, 170, d)); float a = Aspect; if (a < 1) f = Mathf.Lerp(f, 44, Mathf.InverseLerp(1, .45f, a)); return f + TryLens; }
+        float Elev(float d) => Mathf.Lerp(25, 20, Mathf.InverseLerp(Near, 50, d)) - Mathf.InverseLerp(80, 180, d) * 2.5f + TryElev;        // low enough for the horizon and the older islands on it, high enough to point at the far shore
         float Fitting()
         {
             float d = 90; for (int i = 0; i < 3; i++)
             {
                 float f = Lens(d) * Mathf.Deg2Rad * .5f, tv = Mathf.Tan(f), th = tv * Aspect, e = Elev(d) * Mathf.Deg2Rad, freeW = Mathf.Clamp(1 - Inset.x - Inset.y, .4f, 1), freeH = Mathf.Clamp(1 - Inset.z - Inset.w, .35f, 1);
-                float high = (size * Mathf.Sin(e) + tall * .5f * Mathf.Cos(e)) * 1.5f, wide = size * 1.22f; d = Mathf.Max(high / (tv * freeH), wide / (th * freeW)) + size * .4f;
+                float high = (size * Mathf.Sin(e) + tall * .5f * Mathf.Cos(e)) * 1.4f, wide = size * 1.12f; d = Mathf.Max(high / (tv * freeH), wide / (th * freeW)) + size * .3f;
             }
-            return Mathf.Clamp(d, 46, 330);
+            return Mathf.Clamp(d, 34, 330);
         }
         float Dist(float z) => Mathf.Clamp(Fitting() * Mathf.Exp(z), Near, Mathf.Max(Far, Fitting() * 1.25f));
 
@@ -132,17 +132,17 @@ namespace NLS
             if (Hand.Steering && close > .3f) { near = Vector3.Lerp(near, Hand.Point, 1 - Mathf.Exp(-dt * 1.5f)); }                                                  // a stick needs the camera to come along
             down = Mathf.MoveTowards(down, deep ? 1 : 0, dt * .45f); float dw = S(down);
             float gy = g.F.SeaY + (deep ? mid.y - 3 : Mathf.Lerp(tall * .22f, Mathf.Max(0, g.F.Top(at.x, at.z) - g.F.SeaY) + .8f, S(close))); at.y = fresh ? gy : Mathf.Lerp(Focus.y, gy, 1 - Mathf.Exp(-dt * 3));
-            float e = Elev(d) + tilt, r = S(rest); e = Mathf.Lerp(e, Mathf.Min(e, 15.5f + tilt), r); d = Mathf.Lerp(d, d * 1.08f, r); float y = yaw + sleepYaw;
+            float e = Elev(d) + tilt, r = S(rest); e = Mathf.Lerp(e, Mathf.Min(e, 13.5f + tilt), r); d = Mathf.Lerp(d, d * 1.08f, r); float y = yaw + sleepYaw;
 
             if (dw > 0)
             {   // beside the seamount, looking slightly up its flank; it climbs because the summit climbs
-                float up = Mathf.Clamp01(g.Depth / 400); d = Mathf.Lerp(d, Mathf.Lerp(52, 60, up) * Mathf.Exp(Mathf.Clamp(zoom, -1.1f, .45f)), dw); e = Mathf.Lerp(e, Mathf.Lerp(8, 13, up) + tilt * .6f, dw);
+                float up = Mathf.Clamp01(g.Depth / 400); d = Mathf.Lerp(d, Mathf.Lerp(42, 48, up) * Mathf.Exp(Mathf.Clamp(zoom, -1.1f, .45f)), dw); e = Mathf.Lerp(e, Mathf.Lerp(8, 13, up) + tilt * .6f, dw);
             }
-            if (dive > .001f) { float k = S(dive); d = Mathf.Lerp(d, fit * 1.22f, k); e = Mathf.Lerp(e, 17, k); at = Vector3.Lerp(at, new Vector3(mid.x, g.F.SeaY + tall * .3f, mid.z), k); }
+            if (dive > .001f) { float k = S(dive); d = Mathf.Lerp(d, fit * 1.08f, k); e = Mathf.Lerp(e, 14, k); at = Vector3.Lerp(at, new Vector3(mid.x, g.F.SeaY + tall * .3f, mid.z), k); }
             if (g.Phase == Phase.Ending) { little = new Vector3(g.LittleX, 0, g.LittleZ); haveLittle = true; }
             if (ending > .001f)
             {   // you, the small one, and the line of islands behind you both
-                float k = S(Mathf.Min(1, ending)), c = S(ending - 1); var pair = haveLittle ? (mid + little) * .5f : mid + new Vector3(12, 0, 5); float span = haveLittle ? new Vector2(little.x - mid.x, little.z - mid.z).magnitude * .5f + 13 : 26;
+                float k = S(Mathf.Min(1, ending)), c = S(ending - 1); var you = g.Vents.Count > 0 ? new Vector3(g.Vents[0].X, 0, g.Vents[0].Z) : mid; var pair = haveLittle ? (you + little) * .5f : mid + new Vector3(12, 0, 5); float span = haveLittle ? new Vector2(little.x - you.x, little.z - you.z).magnitude * .5f + 11 : 26;
                 float th = Mathf.Tan(Lens(110) * Mathf.Deg2Rad * .5f) * Aspect, far = Mathf.Clamp(span * 1.25f / th, 62, 300); pair.y = g.F.SeaY + 2 + c * 4; at = Vector3.Lerp(at, pair, k); d = Mathf.Lerp(d, far * (1 + c * .35f), k); e = Mathf.Lerp(e, 9 + c * 2 + Mathf.Clamp(tilt, -4, 20), k); if (g.Phase == Phase.Credits && !calm) sleepYaw += dt * .55f;
             }
 
@@ -162,8 +162,8 @@ namespace NLS
             e = Mathf.Clamp(e, deep ? -8 : 5, 68); fov = Lens(d);
 
             // centre the island in what the panels leave free, with a little more sea in front than behind
-            float tanV = Mathf.Tan(fov * Mathf.Deg2Rad * .5f), oy = Inset.w - Inset.z + .05f * (1 - S(close)), ox = Inset.x - Inset.y, tip = Mathf.Atan(tanV * oy) * Mathf.Rad2Deg, side = Mathf.Atan(tanV * Aspect * ox) * Mathf.Rad2Deg;
-            tip += r * (deep ? 0 : 3.6f) * (float.IsNaN(Pose.x) ? 1 : 0);           // at rest the island sits low and the sky gets room
+            float tanV = Mathf.Tan(fov * Mathf.Deg2Rad * .5f), oy = Inset.w - Inset.z + .17f * (1 - S(close)) * (1 - dw), ox = Inset.x - Inset.y, tip = Mathf.Atan(tanV * oy) * Mathf.Rad2Deg, side = Mathf.Atan(tanV * Aspect * ox) * Mathf.Rad2Deg;
+            tip += r * (deep ? 0 : 2.5f) * (float.IsNaN(Pose.x) ? 1 : 0);           // at rest the island sits low and the sky gets room
             rot = Quaternion.Euler(e, y, 0); pos = at - rot * Vector3.forward * d; rot = rot * Quaternion.Euler(-tip, -side, 0) * Quaternion.Euler(0, 0, roll);
 
             // never inside a hill, never in the skin of the sea
@@ -182,9 +182,12 @@ namespace NLS
         {
             if (from == Phase.Title) { hands = Main.RealTime; }
             if (g.Phase is Phase.Dormant) { zoomTo = 0; tiltTo = 0; lookT = 99; }
-            if (g.Phase is Phase.Play or Phase.Free && from is Phase.Choose or Phase.Dormant or Phase.Credits) { sleepYaw = 0; float yy = yaw; Fresh(g); yaw = yy; yawTo = Start + Mathf.Round((yy - Start) / 360) * 360; dive = 0; rest = .8f; hands = Main.RealTime - 5; }
-            if (g.Phase is Phase.Ending) { zoomTo = 0; tiltTo = 0; rest = 0; }
+            if (g.Phase is Phase.Play or Phase.Free && from is Phase.Choose or Phase.Dormant or Phase.Credits) { sleepYaw = 0; float yy = yaw; Fresh(g); yaw = yy; yawTo = Start + Mathf.Round((yy - Start) / 360) * 360; dive = ending = 0; rest = .8f; hands = Main.RealTime - 5; Blink(-9); }
+            if (g.Phase is Phase.Ending) { Fresh(g); rest = 0; ending = above = 1; down = dive = 0; Blink(5); }
         }
+
+        // Another place all at once: out of the dark after a sleep, out of the light after the breakthrough. The film's exposure does it and comes back by itself.
+        static void Blink(float stops) { if (Air.I) Air.I.Flash = Prefs.Flashes ? stops : -Mathf.Abs(stops); }
 
         bool arrived;
         public void OnEvents(Game g, List<Ev> evs)
@@ -193,11 +196,11 @@ namespace NLS
             {
                 var e = evs[i]; var p = new Vector3(e.X, e.Y, e.Z); switch (e.K)
                 {
-                    case EvKind.FirstRock: Look(p, 38, 3.2f, !Prefs.Calm); break;                               // the first rock, and the gull that lands on it
-                    case EvKind.Feature: if (!string.IsNullOrEmpty(e.S)) { if (p == Vector3.zero && e.I >= 0 && e.I < g.Features.Count) { var q = g.Features[e.I]; p = new Vector3(q.X, q.Y, q.Z); } Look(p, 44, 2.8f); } break;
-                    case EvKind.Arrive: if (!arrived && g.People <= 2) Look(p, 34, 3.4f); arrived = true; break;
-                    case EvKind.RequestDone: if (e.X != 0 || e.Z != 0) Look(p, 46, 2.2f); break;
-                    case EvKind.ElderSpeaks: Look(p, 40, 4.5f, true); break;
+                    case EvKind.FirstRock: Look(p, 28, 3.2f, !Prefs.Calm); break;                               // the first rock, and the gull that lands on it
+                    case EvKind.Feature: if (!string.IsNullOrEmpty(e.S)) { if (p == Vector3.zero && e.I >= 0 && e.I < g.Features.Count) { var q = g.Features[e.I]; p = new Vector3(q.X, q.Y, q.Z); } Look(p, 34, 2.8f); } break;
+                    case EvKind.Arrive: if (!arrived && g.People <= 2) Look(p, 26, 3.4f); arrived = true; break;
+                    case EvKind.RequestDone: if (e.X != 0 || e.Z != 0) Look(p, 36, 2.2f); break;
+                    case EvKind.ElderSpeaks: Look(p, 34, 4.5f, true); break;
                     case EvKind.Breakthrough: zoomTo = 0; tiltTo = 0; scan = 0; break;
                     case EvKind.ActStart: arrived = false; break;
                 }

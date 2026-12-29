@@ -79,13 +79,14 @@ namespace NLS
         void Turn(Game g)
         {
             var was = phase; phase = g.Phase; scene = 0; told = false; sleepLine = 0; credit = -1; title.Show(phase == Phase.Title || intro > 0); skip.Show(phase is Phase.Dormant or Phase.Credits); if (phase is Phase.Dormant or Phase.Ending) { u.Close(); u.CloseInside(); posts.Clear(); post.Show(false); postT = 0; lines.Clear(); Shut(); }
+            if (was is Phase.Dormant or Phase.Choose) { lines.Clear(); if (lineT > .3f) lineT = .3f; }      // nothing from the long sleep is said on the next morning
             if (was == Phase.Choose && phase != Phase.Choose) Shut(); if (phase == Phase.Free && was is Phase.Credits or Phase.Ending) u.Open("seas");
         }
         public void On(Game g, in Ev e)
         {
             switch (e.K)
             {
-                case EvKind.Say: bool scene = g.Phase is Phase.Dormant or Phase.Ending or Phase.Credits; if (g.Phase == Phase.Dormant) told = true; Push(e.S, 0, scene); break;
+                case EvKind.Say: if (g.Phase == Phase.Choose) break; bool scene = g.Phase is Phase.Dormant or Phase.Ending or Phase.Credits; if (g.Phase == Phase.Dormant) told = true; Push(e.S, 0, scene); break;
                 case EvKind.ElderSpeaks: Push(e.S, 0, true); break;
                 case EvKind.LittleOne: case EvKind.Breakthrough: case EvKind.TheEnd: Push(e.S, 0, true); break;
                 case EvKind.DepthMark: Push(e.S, 0, true); break;

@@ -111,7 +111,7 @@ half3 LavaLight(float3 ws, half3 n)
 half3 Surface(half3 alb, half3 n, half rough, half metal, half ao, half3 sss, half trans, float3 ws, float3 v)
 {
     rough = clamp(lerp(.62, rough, _LabA.z), .06, 1); ao = lerp(1, ao, _LabA.w); trans *= _LabB.y; half3 L = _SunDir.xyz; half nl = dot(n, L), nv = saturate(dot(n, v));
-    half sh = Shadow(ws+n*.06), scr = Ssao(ws); half occ = min(ao, scr), so = lerp(1, occ, .35); half3 sun = _SunCol.rgb*SunUnder(ws)*sh*so;
+    half sh = Shadow(ws+n*.06), scr = Ssao(ws); half occ = min(ao, scr), so = lerp(1, occ, .55); half3 sun = _SunCol.rgb*SunUnder(ws)*sh*so;
     half3 f0 = lerp(half3(.04, .04, .04), alb, metal), dif = alb*(1-metal); half3 c = dif*sun*saturate(nl);
     { half a = rough*rough, a2 = a*a; half3 h = normalize(L+v); half nh = saturate(dot(n, h)), lh = saturate(dot(L, h)); float d = nh*nh*(a2-1)+1.00001; c += min(a2/(d*d*max(.1, lh*lh)*(a*4+2)), 40)*f0*sun*saturate(nl); }
     if (trans > .001) { half wrap = saturate((nl+.5)/1.5)-saturate(nl), back = pow(saturate(dot(-v, normalize(L+n*.35))), 3); c += sss*_SunCol.rgb*lerp(.35, 1, sh)*so*trans*(wrap*.55+back*1.6+.12); }

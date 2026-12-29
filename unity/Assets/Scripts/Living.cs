@@ -160,7 +160,7 @@ namespace NLS
 
         static readonly int WindId = Shader.PropertyToID("_LvWind"), ShockId = Shader.PropertyToID("_LvShock"), LightId = Shader.PropertyToID("_LvLight");
         /// <summary>0 by day, 1 at night: lanterns, windows and fireflies.</summary>
-        public static float Night(Game g) => g.Act == 5 && g.Phase != Phase.Free ? 1 : 1 - Up(.20f, .30f, g.Day) + Up(.69f, .78f, g.Day);
+        public static float Night(Game g) => g.Act == 5 && g.Phase == Phase.Play && g.Depth > 1 ? 1 : 1 - Up(.20f, .30f, g.Day) + Up(.69f, .78f, g.Day);
 
         public void Frame(Game g, float dt, float alpha)
         {
