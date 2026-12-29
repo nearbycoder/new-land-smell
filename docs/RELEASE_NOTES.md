@@ -4,12 +4,22 @@ You are a volcano. It is your first day, and there is nothing here but sea.
 
 | File | For |
 | --- | --- |
-| `new-land-smell-1.0.0-windows.zip` | Windows 10 or 11, 64-bit |
-| `new-land-smell-1.0.0-mac.zip` | Mac with Apple silicon |
-| `new-land-smell-1.0.0-linux.zip` | Linux, 64-bit x86 |
-| `new-land-smell-1.0.0-android.apk` | Android 8 or newer, 64-bit ARM |
+| `new-land-smell-1.0.1-windows.zip` | Windows 10 or 11, 64-bit |
+| `new-land-smell-1.0.1-mac.zip` | Mac with Apple silicon |
+| `new-land-smell-1.0.1-linux.zip` | Linux, 64-bit x86 |
+| `new-land-smell-1.0.1-android.apk` | Android 8 or newer, 64-bit ARM |
 
-This is the first release, and it is the whole game: five acts, about three hours, a real ending, and free play afterwards.
+The whole game: five acts, about three hours, a real ending, and free play afterwards.
+
+**New in 1.0.1**
+
+- Upgrades say honestly how long they take to earn, eruptions included, and carry their names.
+- The green goal says what it wants, and what burns it.
+- The counter and the goal stay readable while you hold.
+- Offerings that land together add up to one number instead of piling on top of each other.
+- Room titles inside the volcano no longer run over the lava.
+- Browser: a smaller first download, songs arrive with their act, textures made for phones, and the loading page shows the game.
+- Android: no longer asks for the internet. It never used it.
 
 **The first time you open it.** These builds have no paid certificate, so your system asks once whether you mean it.
 
