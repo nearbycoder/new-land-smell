@@ -1,10 +1,10 @@
 {
  "files": {
-  "act1.webp": 45784,
-  "act2.webp": 104242,
-  "act3.webp": 85178,
-  "act4.webp": 108042,
-  "act5.webp": 26048,
+  "act1.webp": 50980,
+  "act2.webp": 107788,
+  "act3.webp": 107596,
+  "act4.webp": 133762,
+  "act5.webp": 25806,
   "gfx-aces-off.webp": 90290,
   "gfx-aces-on.webp": 89906,
   "gfx-ao-off.webp": 182528,
@@ -29,17 +29,17 @@
   "gfx-shadows-on.webp": 211514,
   "gfx-sss-off.webp": 44620,
   "gfx-sss-on.webp": 39866,
-  "hero.mp4": 3616645,
-  "hero.webp": 171260,
-  "hold.mp4": 287169,
-  "hold.webp": 34382,
-  "letgo.mp4": 1030050,
-  "letgo.webp": 52996,
+  "hero.mp4": 5525059,
+  "hero.webp": 213928,
+  "hold.mp4": 308542,
+  "hold.webp": 36256,
+  "letgo.mp4": 1075265,
+  "letgo.webp": 54904,
   "share.jpg": 115833,
-  "steer.mp4": 2155294,
-  "steer.webp": 91876,
-  "trailer.mp4": 17597205,
+  "steer.mp4": 2220122,
+  "steer.webp": 94828,
+  "trailer.mp4": 18138707,
   "trailer.vtt": 643,
-  "trailer.webp": 220512
+  "trailer.webp": 272210
  }
 }

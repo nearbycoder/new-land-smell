@@ -3,21 +3,27 @@
  "files": {
   "windows": {
    "name": "new-land-smell-1.0.0-windows.zip",
-   "bytes": 95408916,
-   "sha256": "465317adfe4bae469cc8b9bc0b120f375cd0852e1517a3256d62f49d57822bbe",
+   "bytes": 95408941,
+   "sha256": "c7fca8cbf8bcc3b2c2224060b1cc5a0732765c2e88cd6174d2dfffb539d7e040",
    "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip"
   },
   "mac": {
    "name": "new-land-smell-1.0.0-mac.zip",
-   "bytes": 86690896,
-   "sha256": "5443d7abaea3c160974d8b0a86401adffc070f431e4782959ca34e778e78e4dd",
+   "bytes": 86690951,
+   "sha256": "22b43c4db616525716e036d87e64cc43d6f92dc596acb79620763fe9a8ee4745",
    "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip"
   },
   "linux": {
    "name": "new-land-smell-1.0.0-linux.zip",
-   "bytes": 96297214,
-   "sha256": "12163a425caf4519ff4f0aa7029ca613290078fa6af16fb595bc185c92e02bcb",
+   "bytes": 96297426,
+   "sha256": "b2a141968048668933faa1c37536cd69367ec6c0382b8506456be3607e6a542d",
    "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip"
+  },
+  "android": {
+   "name": "new-land-smell-1.0.0-android.apk",
+   "bytes": 76688249,
+   "sha256": "79b9a6a462700ef68c0c39d2c58e2f48ceb1daa3ba75d7072b7e128c92d19cc7",
+   "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk"
   }
  }
 }

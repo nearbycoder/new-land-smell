@@ -588,17 +588,24 @@ namespace NLS
         /// <summary>An offering's worth, floating up. Those close together add up; never more than four at once.</summary>
         public void Pop(Vector3 p, double v)
         {
-            if (!(v > 0) || Dev.NumsOff) return; int near = -1; float wide = cam ? Vector3.Distance(cam.transform.position, p) * .11f : 6, best = pops.Count >= 4 ? 1e9f : Mathf.Max(30, wide * wide);      // as wide as a number is on the screen from here for (int i = 0; i < pops.Count; i++) { float d = (pops[i].P - p).sqrMagnitude + pops[i].T * 12; if (d < best && (pops[i].T < 1.25f || pops.Count >= 4)) { best = d; near = i; } }
+            if (!(v > 0) || Dev.NumsOff) return; int near = -1; bool full = pops.Count >= 4; float best = full ? 1e9f : 1;
+            // Close means close on the screen: a number is about .26 of its height wide there and .11 high, and an older one has risen a little.
+            if (cam)
+            {
+                Vector3 a = cam.WorldToViewportPoint(p); float narrow = Mathf.Clamp(cam.aspect / .85f, .58f, 1);
+                for (int i = 0; i < pops.Count; i++) { if (pops[i].T > 1.25f && !full) continue; var b = cam.WorldToViewportPoint(pops[i].P + Vector3.up * Rise(pops[i])); float x = (a.x - b.x) * cam.aspect / (.26f * narrow), y = (a.y - b.y) / (.12f * narrow), d = x * x + y * y; if (d < best) { best = d; near = i; } }
+            }
             if (near >= 0) { var q = pops[near]; q.V += v; q.T = Mathf.Min(q.T, .10f); q.S = "+" + Short(q.V); pops[near] = q; return; } pops.Add(new Num { P = p, V = v, S = "+" + Short(v) });
         }
         static readonly string[] Big3 = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" };
         static string Short(double v) { if (v < 10 && v != Math.Floor(v)) return v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture); int k = 0; while (v >= 999.5 && k < 7) { v /= 1000; k++; } return (k == 0 || v >= 100 ? Math.Floor(v + .5).ToString("0") : v.ToString(v >= 10 ? "0.#" : "0.##", System.Globalization.CultureInfo.InvariantCulture)) + Big3[k]; }
+        float Rise(in Num q) => (1 - Mathf.Exp(-q.T * 1.6f)) * Mathf.Max(2.2f, Vector3.Distance(cam.transform.position, q.P) * .05f);
         void Numbers(float dt)
         {
             if (pops.Count == 0) { if (wv.Count > 0) { wv.Clear(); words.Clear(); } return; } wv.Clear(); wc.Clear(); wu.Clear(); wt.Clear(); var ct = cam.transform; Vector3 rt = ct.right, up = ct.up; if (inside) { words.Clear(); pops.Clear(); return; }
             for (int i = pops.Count - 1; i >= 0; i--)
             {
-                var q = pops[i]; q.T += dt; if (q.T > 1.7f) { pops.RemoveAt(i); continue; } pops[i] = q; if (font.dynamic) font.RequestCharactersInTexture(q.S, Px, FontStyle.Normal); float k = q.T, pop = k < .22f ? Mathf.Sin(k / .22f * 1.5708f) * 1.18f : Mathf.Lerp(1.18f, 1, Mathf.Clamp01((k - .22f) * 7)), a = Mathf.Clamp01((1.7f - k) * 2.6f); var at = q.P + Vector3.up * (1 - Mathf.Exp(-k * 1.6f)) * Mathf.Max(2.2f, Vector3.Distance(ct.position, q.P) * .05f);
+                var q = pops[i]; q.T += dt; if (q.T > 1.7f) { pops.RemoveAt(i); continue; } pops[i] = q; if (font.dynamic) font.RequestCharactersInTexture(q.S, Px, FontStyle.Normal); float k = q.T, pop = k < .22f ? Mathf.Sin(k / .22f * 1.5708f) * 1.18f : Mathf.Lerp(1.18f, 1, Mathf.Clamp01((k - .22f) * 7)), a = Mathf.Clamp01((1.7f - k) * 2.6f); var at = q.P + Vector3.up * Rise(q);
                 float s = Vector3.Distance(ct.position, at) * Mathf.Tan(cam.fieldOfView * .00873f) * .105f * Mathf.Clamp(cam.aspect / .85f, .58f, 1) * pop * Mathf.Clamp(Prefs.TextSize, .8f, 1.6f) * Mathf.Min(1.5f, 1 + (float)Math.Log10(Math.Max(1, q.V)) * .05f) / Px, w = 0; foreach (char c in q.S) if (font.GetCharacterInfo(c, out var ci, Px)) w += ci.advance;
                 float o = Px * .055f; for (int e = 0; e < 8; e++) { float an = e * .7854f; Line(q.S, at, rt, up, s, -w / 2 + Mathf.Cos(an) * o, Mathf.Sin(an) * o, Edge, a * .9f); } Line(q.S, at, rt, up, s, -w / 2, 0, Cream, a);
             }

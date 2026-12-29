@@ -54,6 +54,6 @@ still() { magick "$O/$1/$(printf %04d "$2").jpg" -resize "$3^" -gravity center -
 loop t2 0 2 "crop=1440:1080,scale=960:720" 25 site/media/hold.mp4; loop t2 50 5 "crop=1440:1080,scale=960:720" 26 site/media/letgo.mp4; loop t5 40 6 "crop=1440:1080,scale=960:720" 26 site/media/steer.mp4
 still t2 30 960x720 site/media/hold.webp; still t2 75 960x720 site/media/letgo.webp; still t5 110 960x720 site/media/steer.webp
 loop t9 0 6 "scale=1920:1080" 26 site/media/hero.mp4; still t9 0 1920x1080 site/media/hero.webp; still t10 90 1920x1080 site/media/trailer.webp
-still t4 60 1280x720 site/media/act1.webp; still t5 200 1280x720 site/media/act2.webp; still t9 90 1280x720 site/media/act3.webp; still t10 90 1280x720 site/media/act4.webp; still t12 120 1280x720 site/media/act5.webp
+still t4 10 1280x720 site/media/act1.webp; still t5 200 1280x720 site/media/act2.webp; still t9 90 1280x720 site/media/act3.webp; still t10 90 1280x720 site/media/act4.webp; still t12 120 1280x720 site/media/act5.webp
 loop t5 30 8 "scale=1280:720" 26 press/loop.mp4; still t5 60 1920x1080 press/shot-1.jpg 90; still t9 90 1920x1080 press/shot-2.jpg 90; still t10 90 1920x1080 press/shot-3.jpg 90; still t11 90 1920x1080 press/shot-4.jpg 90
 for f in trailer hero hold letgo steer; do [ -s site/media/$f.mp4 ] || { echo "NOT MADE: $f.mp4"; BAD=1; }; done; node site/media.mjs; ls -la site/media/*.mp4 press | awk '{print $5,$9}'; exit ${BAD:-0}

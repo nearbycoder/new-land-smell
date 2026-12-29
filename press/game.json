@@ -29,19 +29,19 @@
   "downloads": {
     "windows": {
       "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-windows.zip",
-      "bytes": 95408916
+      "bytes": 95408941
     },
     "mac": {
       "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-mac.zip",
-      "bytes": 86690896
+      "bytes": 86690951
     },
     "linux": {
       "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-linux.zip",
-      "bytes": 96297214
+      "bytes": 96297426
     },
     "android": {
       "url": "https://github.com/nearbycoder/new-land-smell/releases/download/v1.0.0/new-land-smell-1.0.0-android.apk",
-      "bytes": null
+      "bytes": 76688249
     }
   },
   "media": {
