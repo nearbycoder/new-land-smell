@@ -43,7 +43,7 @@ public static class ShotServer
             case "fresh":
                 if (EditorUtility.scriptCompilationFailed) { lines.Add("SHOT the scripts do not compile: run tools/check.sh all"); Done(7); return; }
                 Stage = "play"; try { if (Shot.Arg("-call") is string call) { U.Method(call).Invoke(null, null); Done(0); } else Shot.Take(); } catch (Exception e) { lines.Add("SHOT failed: " + (e.InnerException ?? e)); Done(5); } return;
-            case "play": if (!EditorApplication.isPlayingOrWillChangePlaymode && ++idle > 60) { idle = 0; lines.Add("SHOT play mode did not start, or the game ended it"); Done(8); } return;
+            case "play": if (EditorApplication.isPlaying && !Shot.Watching) Shot.Watch(); if (!EditorApplication.isPlayingOrWillChangePlaymode && ++idle > 60) { idle = 0; lines.Add("SHOT play mode did not start, or the game ended it"); Done(8); } return;
             case "leave": if (!EditorApplication.isPlayingOrWillChangePlaymode) { Stage = ""; Now = ""; } return;
         }
     }
@@ -51,6 +51,6 @@ public static class ShotServer
     public static void Done(int code)
     {
         if (Now != "") { File.WriteAllText(Now + ".tmp", code + "\n" + string.Join("\n", lines) + "\n"); File.Move(Now + ".tmp", Now + ".done"); }
-        lines.Clear(); Stage = "leave"; if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
+        lines.Clear(); Shot.Watching = false; Stage = "leave"; if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
     }
 }

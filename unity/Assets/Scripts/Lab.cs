@@ -41,6 +41,10 @@ namespace NLS
         }
         static float F(string s) => float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
 #endif
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Fresh() { for (int i = 0; i < Count; i++) on[i] = true; Changed = null; Push(); }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Fresh() { for (int i = 0; i < Count; i++) on[i] = true; Changed = null; Push();
+#if UNITY_EDITOR
+            plan = null;
+#endif
+        }
     }
 }

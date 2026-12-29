@@ -32,12 +32,14 @@ public static class Shot
     public static void Take()
     {
         if (Arg("-tier") is string q) { QualitySettings.SetQualityLevel(int.Parse(q)); Environment.SetEnvironmentVariable("NLS_TIER", q); } else Environment.SetEnvironmentVariable("NLS_TIER", null);
-        EditorSceneManager.OpenScene("Assets/Scenes/Main.unity"); EditorSettings.enterPlayModeOptionsEnabled = !ShotServer.On; EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload;
+        EditorSceneManager.OpenScene("Assets/Scenes/Main.unity"); EditorSettings.enterPlayModeOptionsEnabled = !ShotServer.On; EditorSettings.enterPlayModeOptions = ShotServer.On ? EnterPlayModeOptions.None : EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload; Watching = false;
         if (!ShotServer.On) Watch(); EditorApplication.EnterPlaymode();
     }
     /// <summary>Reads the switches and starts looking at every frame. The server calls it again after the domain reload of entering play mode.</summary>
+    public static bool Watching;
     public static void Watch()
     {
+        Watching = true; lastFrame = -1; frames = errors = 0; began = false; panels.Clear(); said.Clear(); Application.logMessageReceived -= Log; EditorApplication.update -= Step;   // the editor may keep statics from the last request
         at = Arg("-t", "3").Split(',').Select(F).OrderBy(x => x).ToArray(); next = 0; file = Full(Arg("-out", "build/shots/shot.png")); w = int.Parse(Arg("-w", "1600")); h = int.Parse(Arg("-h", "900")); once = Find(Arg("-method")); each = Find(Arg("-each")); ui = !Flag("-noui");
         Application.logMessageReceived += Log; wall = EditorApplication.timeSinceStartup; EditorApplication.update += Step;
     }
