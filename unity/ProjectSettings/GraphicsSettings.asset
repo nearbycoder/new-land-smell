@@ -34,6 +34,19 @@ GraphicsSettings:
   - {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}
   - {fileID: 10770, guid: 0000000000000000f000000000000000, type: 0}
   - {fileID: 10783, guid: 0000000000000000f000000000000000, type: 0}
+  - {fileID: 4800000, guid: 5fab0742dfb14d2918739f7310f3de04, type: 3}
+  - {fileID: 4800000, guid: 88206cce22d25c5aa808a7d10ea2b26b, type: 3}
+  - {fileID: 4800000, guid: bf28be1e8c662d3dc800f6d275723540, type: 3}
+  - {fileID: 4800000, guid: c718219b0b456b9faa24a8ca371ae713, type: 3}
+  - {fileID: 4800000, guid: 8ca5ade192276a6479f9ea2f72d9577b, type: 3}
+  - {fileID: 4800000, guid: cbc932986fde4deaba726a1cb71f8817, type: 3}
+  - {fileID: 4800000, guid: 32f2c3fa830db0f62aaac682d9023b91, type: 3}
+  - {fileID: 4800000, guid: 14fda4c1cab121756b89779a211c6cd6, type: 3}
+  - {fileID: 4800000, guid: feca52a64b03506eea282bf2211d120c, type: 3}
+  - {fileID: 4800000, guid: d2f54278def5b684cb70373f101f41d3, type: 3}
+  - {fileID: 4800000, guid: 9bc1c689e6caaea88a01bc1e9296dcb7, type: 3}
+  - {fileID: 4800000, guid: 5039989c20982375eba674391bf12713, type: 3}
+  - {fileID: 4800000, guid: 398211f8bded1a7a387d94b0f6e7d30f, type: 3}
   m_PreloadedShaders: []
   m_PreloadShadersBatchTimeLimit: -1
   m_GraphicsStateCollection: {fileID: 0}
@@ -48,7 +61,7 @@ GraphicsSettings:
   m_SpritesDefaultMaterial: {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
   m_SkinningComputeShader: {fileID: 300, guid: 0000000000000000f000000000000000, type: 0}
   m_BlendShapeComputeShader: {fileID: 301, guid: 0000000000000000f000000000000000, type: 0}
-  m_CustomRenderPipeline: {fileID: 0}
+  m_CustomRenderPipeline: {fileID: 11400000, guid: a298a1f8dd2ef09ab81e299081138d85, type: 2}
   m_TransparencySortMode: 0
   m_TransparencySortAxis: {x: 0, y: 0, z: 1}
   m_DefaultRenderingPath: 1
@@ -69,7 +82,8 @@ GraphicsSettings:
   m_FogKeepExp: 1
   m_FogKeepExp2: 1
   m_AlbedoSwatchInfos: []
-  m_RenderPipelineGlobalSettingsMap: {}
+  m_RenderPipelineGlobalSettingsMap:
+    UnityEngine.Rendering.Universal.UniversalRenderPipeline: {fileID: 11400000, guid: 740dd5c1599b77f57bc1f78e2ce220f6, type: 2}
   m_ShaderBuildSettings:
     keywordDeclarationOverrides: []
     numInternalDefines: 0

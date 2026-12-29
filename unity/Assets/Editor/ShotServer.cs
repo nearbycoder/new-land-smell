@@ -7,7 +7,7 @@ using UnityEngine;
 
 /// <summary>
 /// One editor that stays open and takes pictures on request, so nobody waits for an editor to start: tools/server.sh starts it, tools/shot.sh asks.
-/// A request is a file in NLS_REQ: one switch per line, the same as for Shot.Take. Before each one the project is refreshed, so changed code, shaders and assets count.
+/// A request is a file in NLS_REQ: one switch per line, the same as for Shot.Take. The project is refreshed first, so changed code, shaders and assets count; one refresh serves all requests that were waiting by then.
 /// The answer is a .done file with the exit code in the first line and everything worth reading from the log after it.
 /// </summary>
 [InitializeOnLoad]
@@ -39,7 +39,7 @@ public static class ShotServer
         {
             case "":
                 if (EditorApplication.isPlayingOrWillChangePlaymode) return; var f = Directory.GetFiles(Dir, "*.req").OrderBy(File.GetCreationTimeUtc).FirstOrDefault(); if (f == null) { wait = EditorApplication.timeSinceStartup + .2; return; }
-                Now = Path.ChangeExtension(f, null); string[] a = File.ReadAllLines(f).Where(x => x.Length > 0).ToArray(); File.Delete(f); Environment.SetEnvironmentVariable("NLS_ARGS", string.Join("\x1f", a)); lines.Clear(); Stage = "fresh"; AssetDatabase.Refresh(); wait = EditorApplication.timeSinceStartup + .1; return;
+                Now = Path.ChangeExtension(f, null); bool old = long.TryParse(Environment.GetEnvironmentVariable("NLS_FRESH"), out long t) && File.GetLastWriteTimeUtc(f).Ticks < t; string[] a = File.ReadAllLines(f).Where(x => x.Length > 0).ToArray(); File.Delete(f); Environment.SetEnvironmentVariable("NLS_ARGS", string.Join("\x1f", a)); lines.Clear(); Stage = "fresh"; if (!old) { Environment.SetEnvironmentVariable("NLS_FRESH", DateTime.UtcNow.Ticks.ToString()); AssetDatabase.Refresh(); } wait = EditorApplication.timeSinceStartup + .1; return;
             case "fresh":
                 if (EditorUtility.scriptCompilationFailed) { lines.Add("SHOT the scripts do not compile: run tools/check.sh all"); Done(7); return; }
                 Stage = "play"; try { if (Shot.Arg("-call") is string call) { U.Method(call).Invoke(null, null); Done(0); } else Shot.Take(); } catch (Exception e) { lines.Add("SHOT failed: " + (e.InnerException ?? e)); Done(5); } return;

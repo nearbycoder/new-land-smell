@@ -141,7 +141,7 @@ namespace NLS
         int geysersN;
 
         // ---- goals ----------------------------------------------------------------------------------------------
-        readonly List<GoalView> goals = new(); GoalView[] goalArr = Array.Empty<GoalView>(); string[] goalKind = Array.Empty<string>(); float goalT; bool sleepReady;
+        readonly List<GoalView> goals = new(); GoalView[] goalArr = Array.Empty<GoalView>(); string[] goalKind = Array.Empty<string>(); float goalT; bool sleepReady, onlyLand;
         public GoalView[] Goals() => Phase == Phase.Free ? Array.Empty<GoalView>() : goalArr;
         public bool CanSleep => Phase == Phase.Play && Act < 5 && goalArr.Length > 0 && Array.TrueForAll(goalArr, g => g.Done);
         void SetGoals()
@@ -168,6 +168,7 @@ namespace NLS
                 if (down ? have > g.Want + .5 : have < g.Want) continue;
                 g.Done = true; g.Have = g.Want; Emit(EvKind.Goal, VX(0), Peak, VZ(0), i, i, g.Text); if (ActTime > 2) Pay(Income(20), VX(0), Peak, VZ(0), "trophy");
             }
+            onlyLand = false; int left = 0; for (int i = 0; i < goalArr.Length; i++) if (!goalArr[i].Done) { left++; onlyLand = goalKind[i] == "area"; } onlyLand &= left == 1;      // nothing to wait for but land: then it comes quicker
             if (!sleepReady && CanSleep) { sleepReady = true; Emit(EvKind.DormantReady, s: "You could sleep now. Only if you like."); }
         }
     }

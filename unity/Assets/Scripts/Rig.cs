@@ -22,6 +22,7 @@ namespace NLS
         public static Vector4 Inset;
         /// <summary>Points the camera somewhere for captures: yaw, elevation, distance; NaN gives it back.</summary>
         public static Vector3 Pose = new(float.NaN, 0, 0); public static Vector3? PoseAt;
+        public static float TryLens, TryElev;                               // added to the lens and the elevation, to compare framings from the command line
 
         // what the player asked for
         const float Start = 12; float yaw = Start, yawTo = Start, tilt, tiltTo, zoom, zoomTo; Vector3 near; float hands = -99, userAt = -99;      // tilt: degrees added to the elevation; zoom: ln(distance / fitting distance)
@@ -41,7 +42,7 @@ namespace NLS
             Cam.fieldOfView = 26; Cam.nearClipPlane = 1; Cam.farClipPlane = 2400; Cam.allowHDR = true; Cam.allowMSAA = true; Cam.clearFlags = CameraClearFlags.Skybox; Cam.cullingMask = ~(1 << 7);     // 7 is only for the mirror
             var d = Cam.GetUniversalAdditionalCameraData(); d.renderPostProcessing = true; d.renderShadows = true; o.transform.SetPositionAndRotation(new Vector3(-40, 30, -70), Quaternion.Euler(20, 28, 0));
         }
-        void Awake() { I = this; MakeCamera(); tr = Cam.transform; Inset = Vector4.zero; Pose = new Vector3(float.NaN, 0, 0); PoseAt = null; }
+        void Awake() { I = this; MakeCamera(); tr = Cam.transform; Inset = Vector4.zero; Pose = new Vector3(float.NaN, 0, 0); PoseAt = null; TryLens = TryElev = 0; }
         public void Begin(Game g) { Fresh(g); }
         public void OnQuality(int tier) { }
         public void OnReset(Game g) => Fresh(g);
@@ -96,8 +97,8 @@ namespace NLS
 
         // ---- the lens: long, a little wider when far and when the picture is narrow
         float Aspect => Mathf.Max(.3f, (float)Cam.pixelWidth / Mathf.Max(1, Cam.pixelHeight));
-        float Lens(float d) { float f = Mathf.Lerp(23, 28, Mathf.InverseLerp(30, 170, d)); float a = Aspect; if (a < 1) f = Mathf.Lerp(f, 44, Mathf.InverseLerp(1, .45f, a)); return f; }
-        float Elev(float d) => Mathf.Lerp(27, 31, Mathf.InverseLerp(Near, 60, d)) - Mathf.InverseLerp(110, 200, d) * 9;
+        float Lens(float d) { float f = Mathf.Lerp(23, 28, Mathf.InverseLerp(30, 170, d)); float a = Aspect; if (a < 1) f = Mathf.Lerp(f, 44, Mathf.InverseLerp(1, .45f, a)); return f + TryLens; }
+        float Elev(float d) => Mathf.Lerp(27, 31, Mathf.InverseLerp(Near, 60, d)) - Mathf.InverseLerp(110, 200, d) * 9 + TryElev;
         float Fitting()
         {
             float d = 90; for (int i = 0; i < 3; i++)

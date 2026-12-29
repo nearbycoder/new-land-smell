@@ -1,5 +1,6 @@
 #!/bin/bash
 # Compile check without the editor: tools/check.sh   (Core, then Scripts and Editor against the engine's DLLs)
+[ -s "$(dirname "$0")/../build/NOTICE.txt" ] && cat "$(dirname "$0")/../build/NOTICE.txt"
 R="$(cd "$(dirname "$0")/.." && pwd)"; D="$HOME/Unity/Hub/Editor/7000.0.0b2/Editor/Data"; X="$D/DotNetSdk/dotnet"; export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_HOME="$R/build/dotnet-home"
 CSC=$(find "$D/DotNetSdk/sdk" -name csc.dll | head -1); O="$(mktemp -d "$R/build/chk.XXXX")"; trap 'rm -rf "$O"' EXIT
 NS="$D/NetStandard/ref/2.1.0/netstandard.dll"; [ -f "$NS" ] || NS=$(find "$D" -path "*ref*" -name netstandard.dll | head -1)

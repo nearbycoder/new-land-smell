@@ -130,10 +130,11 @@ namespace NLS
         float Aspect => Cam ? cam.aspect : 1.78f;
         void Move(float dt)
         {
-            float asp = Mathf.Max(Aspect, .3f), tall = Mathf.InverseLerp(1.15f, .6f, asp), fov = Mathf.Lerp(33, 50, tall), view = Mathf.Max(Mathf.Lerp(11.6f, 12.4f, tall), 12.7f / asp);
+            float asp = Mathf.Max(Aspect, .3f), tall = Mathf.InverseLerp(1.15f, .6f, asp), fov = Mathf.Lerp(33, 50, tall), view = Mathf.Max(Mathf.Lerp(11.6f, 12.4f, tall), Mathf.Lerp(12.7f, 10.7f, tall) / asp);
             float dist = view * .5f / Mathf.Tan(fov * .5f * Mathf.Deg2Rad), room = C[0].Y - scroll * Step; var mouse = Vector2.ClampMagnitude(look, 1) * (Prefs.Calm ? 0 : 1);
             // a hand held camera on a very slow crane: never quite still, leans with the pointer so that the depth can be felt
-            float t = Main.RealTime, br = Prefs.Calm ? 0 : 1; var at = new Vector3(side * .5f, room + .1f - tall * view * .13f, -1.2f); var p = at + new Vector3(side - mouse.x * 1.5f + br * .25f * Mathf.Sin(t * .21f), 1.9f + mouse.y * .8f + br * .14f * Mathf.Sin(t * .27f + 1), dist + 1.2f);
+            float t = Main.RealTime, br = Prefs.Calm ? 0 : 1; int ra = Mathf.Clamp(Mathf.FloorToInt(scroll), 0, N - 2); float cx = tall * Mathf.Lerp(C[ra].X, C[ra + 1].X, Mathf.SmoothStep(0, 1, scroll - ra));       // a narrow screen follows the rooms from side to side
+            var at = new Vector3(cx + side * .5f, room + .1f - tall * view * .13f, -1.2f); var p = at + new Vector3(side - mouse.x * 1.5f + br * .25f * Mathf.Sin(t * .21f), 1.9f + mouse.y * .8f + br * .14f * Mathf.Sin(t * .27f + 1), dist + 1.2f);
             if (!Prefs.Calm && surge > 0) p += new Vector3(Mathf.PerlinNoise(t * 21, 0) - .5f, Mathf.PerlinNoise(0, t * 23) - .5f, 0) * (.10f * Mathf.Min(surge, 1.5f) * Prefs.ShakeAmount);
             var q = Quaternion.LookRotation(at - p); float d = dive / Long;
             if (d >= 1) { CamPos = O + p; CamRot = q; CamFov = fov; Below(true); Veil(0); if (Air.I) Air.I.Focus = dist + 3; return; }

@@ -18,9 +18,6 @@ squid 2500
 turtle 2500
 vent_crab 2500
 whale 3400
-elder 2500
-villager2 2500
-villager3 2500
 spa 9900
 lighthouse 7900
 ferry 8900

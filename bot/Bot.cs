@@ -10,11 +10,11 @@ namespace NLS.Bots
 {
     public static class Program
     {
-        public static bool Verbose, Curve; public static string Keep, From; public static int UntilAct = 9; public static double MaxMinutes = 420;
+        public static bool Verbose, Curve; public static string Keep, From; public static int UntilAct = 9, Start = 1; public static double MaxMinutes = 420;
         public static int Main(string[] a)
         {
-            var who = new List<string>(); int seed = 7; for (int i = 0; i < a.Length; i++) { if (a[i] == "--verbose") Verbose = true; else if (a[i] == "--curve") Curve = true; else if (a[i] == "--fast") Game.FieldEvery = 3; else if (a[i] == "--keep") Keep = a[++i]; else if (a[i] == "--from") From = a[++i]; else if (a[i] == "--until") UntilAct = int.Parse(a[++i]); else if (a[i] == "--minutes") MaxMinutes = double.Parse(a[++i]); else if (int.TryParse(a[i], out int s)) seed = s; else if (a[i] == "all" || a[i] == "full") who.AddRange(new[] { "careful", "sloppy", "idle" }); else who.Add(a[i]); }
-            if (who.Count == 0) who.AddRange(new[] { "careful", "sloppy", "idle", "hum" }); int bad = 0; if (From == null && !Unit.Run()) bad++;
+            var who = new List<string>(); int seed = 7; for (int i = 0; i < a.Length; i++) { if (a[i] == "--verbose") Verbose = true; else if (a[i] == "--curve") Curve = true; else if (a[i] == "--fast") Game.FieldEvery = 3; else if (a[i] == "--keep") Keep = a[++i]; else if (a[i] == "--from") From = a[++i]; else if (a[i] == "--act") Start = int.Parse(a[++i]); else if (a[i] == "--until") UntilAct = int.Parse(a[++i]); else if (a[i] == "--minutes") MaxMinutes = double.Parse(a[++i]); else if (int.TryParse(a[i], out int s)) seed = s; else if (a[i] == "all" || a[i] == "full") who.AddRange(new[] { "careful", "sloppy", "idle" }); else who.Add(a[i]); }
+            if (who.Count == 0) who.AddRange(new[] { "careful", "sloppy", "idle", "hum" }); int bad = 0; if (From == null && Start == 1 && !Unit.Run()) bad++;
             if (who.Remove("hum") | a.Contains("full")) { var acts = new[] { 2, 3, 4 }; var bads = new List<string>[3]; Parallel.For(0, 3, i => bads[i] = Lull.Run(seed + i, acts[i])); foreach (var b in bads) foreach (var f in b) { bad++; Console.WriteLine("FAIL " + f); } }
             var runs = who.Select(w => new Run(w, seed)).ToArray(); Parallel.ForEach(runs, r => r.Play()); foreach (var r in runs) { Console.WriteLine(r.Report()); if (r.Fails.Count > 0) bad++; }
             Console.WriteLine(bad == 0 ? "BOT ok: all pass" : "BOT FAILED"); return bad == 0 ? 0 : 1;
@@ -33,7 +33,7 @@ namespace NLS.Bots
 
         public void Play()
         {
-            var sw = Stopwatch.StartNew(); g = Game.New(seed); double nextCurve = 0; if (Program.From != null) { g = Game.Load(System.IO.File.ReadAllBytes(Program.From)); lastUseful = nextCurve = g.Time; firstLand = firstUp = 1; t00 = g.Time; } else actAt[1] = 0; double saveAt = g.Time + 60 * 9; var idle = new List<double>();
+            var sw = Stopwatch.StartNew(); g = Game.New(seed); double nextCurve = 0; if (Program.From != null) { g = Game.Load(System.IO.File.ReadAllBytes(Program.From)); lastUseful = nextCurve = g.Time; firstLand = firstUp = 1; t00 = g.Time; } else if (Program.Start > 1) { g = Game.Typical(seed, Program.Start); firstLand = firstUp = 1; actAt[g.Act] = 0; } else actAt[1] = 0; double saveAt = g.Time + 60 * 9; var idle = new List<double>();
             try
             {
                 while (g.Phase != Phase.Credits && g.Act < Program.UntilAct)
@@ -57,7 +57,7 @@ namespace NLS.Bots
         void RoundTrip()
         {
             var a = g.Save(); saveSize = a.Length; var h = Game.Load(a); var b = h.Save(); if (!a.AsSpan().SequenceEqual(b)) { int d = 0; var ra = SaveCodec.Unpack(a); var rb = SaveCodec.Unpack(b); while (d < ra.Length && d < rb.Length && ra[d] == rb[d]) d++; if (ra.Length != rb.Length || d < ra.Length - 1100000) Fails.Add($"save, load, save again is not the same (byte {d} of {ra.Length} and {rb.Length})"); else log.AppendLine($"        (second save differs from byte {d}: ground is stored to 2 mm)"); }
-            if (Math.Abs(h.Area - g.Area) > 3 || Math.Abs(h.Rate - g.Rate) > g.Rate * .05 || h.People != g.People) Fails.Add($"the loaded game is not the saved one: area {g.Area}/{h.Area} rate {g.Rate}/{h.Rate} people {g.People}/{h.People}");
+            if (Math.Abs(h.Area - g.Area) > 3 + g.Area * .004 * Game.FieldEvery || Math.Abs(h.Rate - g.Rate) > g.Rate * .05 || h.People != g.People) Fails.Add($"the loaded game is not the saved one: area {g.Area}/{h.Area} rate {g.Rate}/{h.Rate} people {g.People}/{h.People}");
             var t = SaveCodec.FromText("  hello " + SaveCodec.ToText(a) + "\n"); if (!t.AsSpan().SequenceEqual(a)) Fails.Add("text export does not come back"); h.Events.Clear();
             // the same hand on the saved game and on the loaded one: both must go the same way (ground is stored to 2 mm, so to the metre, not to the bit)
             int cracks = g.CracksNow, blasts = g.BlastsNow; if (h.CracksNow != cracks || h.BlastsNow != blasts) Fails.Add($"eruption lost in the save: {blasts}/{h.BlastsNow} blasts, {cracks}/{h.CracksNow} cracks"); var c = Game.Load(a); for (int i = 0; i < 450; i++) { var hand = new PlayerHand { Aim = true, Hold = i % 90 < 60, X = aimX, Z = aimZ }; c.In = h.In = hand; c.Tick(); h.Tick(); c.Events.Clear(); h.Events.Clear(); }

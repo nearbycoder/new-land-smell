@@ -114,6 +114,10 @@ namespace NLS
                 case "reset": Main.Reset(); break;
                 case "away": Main.Away = g.Offline(D(A(1), 3600)); break;
                 case "sleep": g.Sleep(); break;
+                case "ready": foreach (var q in g.Goals()) q.Done = true; break;                                           // every goal of this act met: you may sleep
+                case "depth": Inner(g, "deepUp", 4000 - F(A(1), 120)); Inner(g, "rise", 0f); break;                         // metres of water left, act 5
+                case "ending": if (g.Act == 5) typeof(Game).GetMethod("StartEnding", Own)?.Invoke(g, null); break;
+                case "credits": g.Phase = Phase.Credits; g.SceneT = F(A(1)); break;
                 case "memory": g.ChooseMemory((int)F(A(1))); break;
                 case "skip": g.SkipScene(); break;
                 case "stay": g.StayAwake((int)F(A(1), 1)); break;
@@ -124,6 +128,7 @@ namespace NLS
                 case "hud": HudOff = A(1) == "0"; break;
                 case "lab": if (A(1) == "all") Lab.All(A(2) != "off"); else Lab.Set((int)F(A(1)), A(2) != "off"); break;
                 case "cam": if (Rig.I) { if (A(1) == "") { Rig.Pose = new Vector3(float.NaN, 0, 0); Rig.PoseAt = null; } else { Rig.Pose = new Vector3(F(A(1)), F(A(2), 28), F(A(3), 80)); Rig.PoseAt = A(4) == "" ? null : new Vector3(F(A(4)), F(A(5)), F(A(6))); } } break;   // yaw elevation distance [x y z]
+                case "frame": Rig.TryLens = F(A(1)); Rig.TryElev = F(A(2)); break;     // lens, elevation: degrees to add
                 case "zoom": Rig.I?.Zoom(F(A(1)), new Vector3(F(A(2)), 0, F(A(3)))); break;
                 case "orbit": Rig.I?.Orbit(F(A(1)), F(A(2))); break;
                 case "look": Rig.I?.Look(new Vector3(F(A(1)), F(A(2)), F(A(3))), F(A(4), 40), F(A(5), 3), true); break;
@@ -139,6 +144,8 @@ namespace NLS
             }
             string st = Stats(said); if (w[0] == "stats" || said != null) Debug.Log("STATS " + (st.Length > 900 ? st.Substring(0, 900) : st)); Report("stats", st);
         }
+        const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+        static void Inner(Game g, string field, float v) => typeof(Game).GetField(field, Own)?.SetValue(g, v);
         static string Num(double v) => double.IsFinite(v) ? v.ToString("0.###", Inv) : "\"" + v + "\"";
         static string Q(string s) { var b = new StringBuilder("\""); foreach (char c in s ?? "") if (c is '"' or '\\') b.Append('\\').Append(c); else if (c < ' ') b.Append(' '); else b.Append(c); return b.Append('"').ToString(); }
         public static string Stats(string said = null)

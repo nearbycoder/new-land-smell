@@ -261,7 +261,7 @@ namespace NLS
             for (int i = Per(s + 3, smoke, dt); i > 0; i--)
             {
                 float big = .5f + pow * 1.5f, up = 2.6f + pow * 7.5f, a = R(.55f, .9f); var c = wet ? Color.Lerp(Steamy, Rgb(.6f, .58f, .57f), pow * .5f) : Color.Lerp(Rgb(.46f, .42f, .40f), Rgb(.20f, .18f, .185f), Mathf.Clamp01(pow * (loud ? 1.2f : .8f)) * R(.7f, 1)); if (deep) { c = Rgb(.10f, .10f, .12f); up *= .45f; }
-                ref var b = ref Puff(p + Round(R(0, .35f) * big) + Vector3.up * (.5f + h * R(0, .35f)), Round(R(0, .9f)) + Vector3.up * up * R(.75f, 1.1f), c, a, big * .55f, big * R(2.4f, 3.7f), R(4.2f, 7.2f) * (.75f + pow * .3f)); b.Drag = .42f; b.G = -.35f; b.Air = .30f; b.Turb = .8f; b.Heat = 1; b.Em = 2.2f; b.Does = F.Cool; b.In = .05f;
+                ref var b = ref Puff(p + Round(R(0, .35f) * big) + Vector3.up * (.5f + h * R(0, .35f)), Round(R(0, .9f)) + Vector3.up * up * R(.75f, 1.1f), c, a, big * .55f, big * R(2.4f, 3.7f), R(4.2f, 7.2f) * (.75f + pow * .3f)); b.Drag = .42f; b.G = -.35f; b.Air = .30f; b.Turb = .8f; b.Heat = .82f; b.Em = .7f; b.Does = F.Cool; b.In = .05f;
             }
             if (loud && pow > .7f && R() < dt * .8f) { var c = p + Vector3.up * R(6, 14) + Ball() * 3; Lightning(c, c + Ball() * 5 + Vector3.down * 3, .5f); }
         }

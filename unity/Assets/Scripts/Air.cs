@@ -44,7 +44,7 @@ namespace NLS
             if (!cam) cam = Camera.main; if (!vol || !cam || !Sky.I) return; var k = Sky.I.Now; Flash = Mathf.MoveTowards(Flash, 0, dt * 3);
             tone.mode.Override(Lab.On(Lab.Aces) ? TonemappingMode.ACES : TonemappingMode.None); col.postExposure.Override(k.Ev + Flash); col.contrast.Override(k.Contrast); col.saturation.Override(k.Saturation);
             // Bloom looks at the light before exposure: at night, when the film is more sensitive, the same lantern has to count as brighter.
-            bloom.intensity.Override(Lab.On(Lab.Bloom) ? .55f : 0); bloom.threshold.Override(1.15f * Mathf.Pow(2, .4f - k.Ev) * (1 + .35f * Sky.I.Night));
+            bloom.intensity.Override(Lab.On(Lab.Bloom) ? .55f : 0); bloom.threshold.Override(2.6f * Mathf.Pow(2, .75f - k.Ev));      // above sunlit foam and cloud, below lava, sun and lanterns
             // What the camera looks at: the island's middle height along the line of sight.
             var t = cam.transform; float want = Focus; if (want <= 0) { float y = t.position.y - ((g.F != null ? g.F.SeaY : 0) + 2), dy = -t.forward.y; want = dy > .08f ? Mathf.Clamp(y / dy, 6, 260) : 90; } focus = dt <= 0 ? want : Mathf.Lerp(focus, want, 1 - Mathf.Exp(-dt * 6));
             Shader.SetGlobalVector(TiltId, new Vector4(focus, .26f, Tilt * (Sky.I.Under > .5f ? .6f : 1), .35f));

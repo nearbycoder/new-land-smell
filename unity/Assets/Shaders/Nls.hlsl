@@ -46,7 +46,7 @@ float3 SkyBase(float3 d)
 }
 half3 Ambient(half3 n)
 {
-    half3 side = _Horizon.rgb+_SunGlow.rgb*.18*saturate(dot(n.xz, _SunDir.xz)*.6+.4), up = _Zenith.rgb*1.05+_Horizon.rgb*.3;
+    half3 side = _Horizon.rgb+_SunGlow.rgb*.18*saturate(dot(n.xz, _SunDir.xz)*.6+.4), up = _Zenith.rgb*.95+_Horizon.rgb*.5;
     half3 c = lerp(side*.72, up, saturate(n.y)); return lerp(c, _Ground.rgb, saturate(-n.y))*_Look.x;
 }
 

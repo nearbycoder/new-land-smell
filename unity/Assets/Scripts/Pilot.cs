@@ -44,10 +44,10 @@ namespace NLS
             if (g.Act == 5) { Deep(g, ref h); return; }
             if (!down)
             {
-                restIn -= dt; if (restIn > 0 || g.Erupting && restIn > -.8f) { h.X = tx; h.Z = tz; return; }       // the hum may keep it erupting for ever: do not wait for that
+                restIn -= dt; if (restIn > 0) { h.X = tx; h.Z = tz; return; }
                 Think(g); down = true; full = eruptions % 7 == 6 && g.PressureMax > 1 ? g.PressureMax - .02f : 0;
             }
-            h.X = tx; h.Z = tz; h.Hold = true; bool let = full > 0 ? g.Pressure >= full : g.Pressure >= g.Band0 + .035f; if (g.Pressure > 0 && let) { h.Hold = false; down = false; eruptions++; restIn = eruptions % 8 == 0 ? (Rich ? 16 : 5) : .4f + rnd.Next() * .4f; }      // every so often it stops to look at what it made, and things grow
+            h.X = tx; h.Z = tz; h.Hold = true; bool let = full > 0 ? g.Pressure >= full : g.Pressure >= g.Band0 + .035f; if (g.Pressure > 0 && let) { h.Hold = false; down = false; eruptions++; restIn = eruptions % 8 == 0 ? (Rich ? 16 : 3) : (Rich ? 1.4f : .3f) + rnd.Next() * .4f; }      // every so often it stops to look at what it made, and things grow
         }
 
         void Deep(Game g, ref PlayerHand h)
@@ -91,13 +91,13 @@ namespace NLS
             // a favour with a place comes first, every other time
             if (turn % 2 == 0) foreach (var r in g.Requests) if (r.HasPlace) { tx = r.X; tz = r.Z; Doing = "favour " + r.Def.Id; return; }
             if (g.Act == 3 && nv > 1 && turn % 3 == 0) { var o = Nearest(g, me); if (o != null) { float k = .35f + .65f * rnd.Next(); tx = me.X + (o.X - me.X) * k; tz = me.Z + (o.Z - me.Z) * k; Doing = "bridge"; Cook(g, 1); return; } }
-            if (g.Act == 4 && turn % 3 == 0) foreach (var s in f.Spots) if (s.K == SpotK.Harbour) { float k = .55f + .4f * rnd.Next(); tx = me.X + (s.X + rnd.Range(-9, 9) - me.X) * k; tz = me.Z + (s.Z - 8 - me.Z) * k; Doing = "breakwater"; return; }
+            if (g.Act == 4 && turn % (Rich ? 9 : 3) == 0) foreach (var s in f.Spots) if (s.K == SpotK.Harbour) { float k = .55f + .4f * rnd.Next(); tx = me.X + (s.X + rnd.Range(-9, 9) - me.X) * k; tz = me.Z + (s.Z - 8 - me.Z) * k; Doing = "breakwater"; return; }
             foreach (var c in g.Clouds) if (g.Level("lightning") > 0 && turn % 4 == 1) { tx = c.X; tz = c.Z; Doing = "cloud"; return; }
             // else the nearest shore, a little beyond it: islands grow round, with a lobe now and then
             float best = 1e9f, turn0 = rnd.Next() * 6.283f; for (int k = 0; k < 14; k++)
             {
                 float a = turn0 + k * .4488f, ca = MathF.Cos(a), sa = MathF.Sin(a), r = 2; while (r < 54 && Math.Abs(me.X + ca * r) < 59 && Math.Abs(me.Z + sa * r) < 59 && f.Ground(me.X + ca * r, me.Z + sa * r) > f.SeaY) r += 1;
-                float ex = me.X + ca * r, ez = me.Z + sa * r; if (Math.Abs(ex) > 57 || Math.Abs(ez) > 57) continue; float deep = f.SeaY - f.Ground(me.X + ca * (r + 3), me.Z + sa * (r + 3)), score = r + deep * 2.2f + rnd.Next() * 10; if (score < best) { best = score; float o = r + (g.Area < 350 ? 1.2f : 3.5f); tx = me.X + ca * o; tz = me.Z + sa * o; }
+                float ex = me.X + ca * r, ez = me.Z + sa * r; if (Math.Abs(ex) > 57 || Math.Abs(ez) > 57) continue; float deep = f.SeaY - f.Ground(me.X + ca * (r + 3), me.Z + sa * (r + 3)), score = r + deep * .8f + rnd.Next() * 6; if (score < best) { best = score; float o = r + (g.Area < 60 ? 1.2f : 2.4f); tx = me.X + ca * o; tz = me.Z + sa * o; }
             }
             Cook(g, turn / 9 % 3);
         }
@@ -117,8 +117,11 @@ namespace NLS
         {
             if (!g.CanPlaceVent || g.Vents.Count == 0) return; var f = g.F;
             foreach (var s in f.Spots) if (s.K == SpotK.Seamount) { bool open = false; foreach (var v in g.Vents) if (v.Open && Math.Abs(v.X - s.X) + Math.Abs(v.Z - s.Z) < 3) open = true; if (!open && g.PlaceVent(s.X, s.Z)) { Did?.Invoke("undersea door"); return; } }
-            foreach (var p in g.Features) if (p.Kind == Feat.Pool && g.PlaceVent(p.X, p.Z)) { Did?.Invoke("geyser"); return; }
-            var m = g.Vents[0]; for (int k = 0; k < 12; k++) { float a = rnd.Next() * 6.283f, r = 7 + rnd.Next() * 12, x = m.X + MathF.Cos(a) * r, z = m.Z + MathF.Sin(a) * r; if (f.Ground(x, z) > f.SeaY + .5f && g.PlaceVent(x, z)) { Did?.Invoke("side door"); return; } }
+            var m = g.Vents[0]; foreach (var p in g.Features) if (p.Kind == Feat.Pool && Math.Abs(p.X - m.X) + Math.Abs(p.Z - m.Z) < 50)
+                {
+                    bool taken = false; foreach (var v in g.Vents) if (Math.Abs(v.X - p.X) + Math.Abs(v.Z - p.Z) < 5) taken = true; if (!taken && g.PlaceVent(p.X, p.Z)) { Did?.Invoke("geyser"); return; }
+                }
+             for (int k = 0; k < 12; k++) { float a = rnd.Next() * 6.283f, r = 7 + rnd.Next() * 12, x = m.X + MathF.Cos(a) * r, z = m.Z + MathF.Sin(a) * r; if (f.Ground(x, z) > f.SeaY + .5f && g.PlaceVent(x, z)) { Did?.Invoke("side door"); return; } }
         }
     }
 

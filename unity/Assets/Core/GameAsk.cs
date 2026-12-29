@@ -143,7 +143,7 @@ namespace NLS
             {
                 // The breakwater: how much of an arc seven to eleven units in front of the harbour mouth is dry.
                 int n = 0, all = 0; for (float a = -1.05f; a <= 1.051f; a += .15f) { all++; for (float r = 7; r <= 12; r += .7f) if (F.Ground(harbX + MathF.Sin(a) * r, harbZ - MathF.Cos(a) * r) > .05f) { n++; break; } }
-                wallHave = Math.Min(1, n / (all * .5f)); if (wallHave >= 1 && !wallDone) { wallDone = true; Pay(Income(60), harbX, 0, harbZ - 9, "trophy"); React("town", 2); }
+                wallHave = Math.Min(1, n / (all * .95f)); if (wallHave >= 1 && !wallDone) { wallDone = true; Pay(Income(60), harbX, 0, harbZ - 9, "trophy"); React("town", 2); }
                 int want = (wallDone ? 1 : 0) + (People >= 30 ? 1 : 0) + (Area >= 1700 ? 1 : 0); if (chartsN < want && chartT <= 0) { Emit(EvKind.Say, harbX, 1, harbZ, 2, chartsN, Data.CoastCharts[chartsN]); chartsN++; chartT = 25; } chartT -= .5f;
             }
         }

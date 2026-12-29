@@ -16,6 +16,7 @@ namespace NLS
         public bool Modal { get; private set; }
         /// <summary>Somebody is saying something at the bottom of the screen.</summary>
         public bool Busy => lineT > 0;
+        public bool Posting => postT > 0; float postB;
 
         public void Start(Game g) { if (g.Phase is Phase.Play or Phase.Free) { intro = 3.2f; title.Show(true); } }
         public void Reset(Game g) { lines.Clear(); posts.Clear(); lineT = postT = actT = 0; phase = (Phase)99; credit = -1; pick = -1; Shut(); post?.Show(false); act?.Show(false); plate?.Show(false); voice?.Show(false); if (g.Phase != Phase.Title) title?.Show(false); }
@@ -68,7 +69,7 @@ namespace NLS
         // ---------------------------------------------------------------- each frame
         public void Frame(Game g, float dt)
         {
-            if (g.Phase != phase) Turn(g); scene += dt; if (intro > 0 && (intro -= dt) <= 0 && phase != Phase.Title) title.Show(false); Lines(dt); bool hide = u.InsideIsOpen || u.Pages.Open; low.See(!u.Pages.Open); HintBox.style.marginBottom = 0; float lift = u.InsideIsOpen ? 0 : u.Narrow || u.Low ? u.Hud.Lift : 0; low.style.bottom = lift;
+            if (g.Phase != phase) Turn(g); scene += dt; if (intro > 0 && (intro -= dt) <= 0 && phase != Phase.Title) title.Show(false); Lines(dt); bool hide = u.InsideIsOpen || u.Pages.Open; low.See(!u.Pages.Open); HintBox.style.marginBottom = 0; float lift = u.InsideIsOpen ? 0 : u.Narrow || u.Low ? u.Hud.Lift : 0; if (postT > 0 && (u.Narrow || u.Low) && post.layout.height > 1) lift = Mathf.Max(lift, postB + post.layout.height + 8); low.style.bottom = lift;
             if (actT > 0 && !hide && (actT -= dt) <= 0) act.Show(false);
             if (postT > 0) { if (!hide && !Modal) postT -= dt; if (postT <= 0) post.Show(false); post.style.visibility = hide ? Visibility.Hidden : StyleKeyword.Null; } else if (postT > -1) postT -= dt; else if (posts.Count > 0 && !hide && !Modal && !g.Holding && actT <= 0 && g.Phase is Phase.Play or Phase.Free && posts.Count > 0 && !hide) { nowPost = posts.Dequeue(); postT = 7 + nowPost.text.Length * .045f; Postcard(); Link.Snd("ui_card"); }
             if (g.Phase == Phase.Dormant && !told && scene > 5 + sleepLine * 6.2f && sleepLine < Data.SleepLines.Length) Push(Data.SleepLines[sleepLine++], 5.4f, true);
@@ -117,10 +118,10 @@ namespace NLS
         }
         void Postcard()
         {
-            post.Clear(); bool flat = u.Narrow || u.Low; float w = flat ? Mathf.Min(u.W - 20, 440) : 336; var n = nowPost; int hue = Mathf.Abs(n.head.Length + n.head[0]); var card = Ink.Box("paper").Hit().Pad(9, 9); card.style.width = w; card.style.borderTopLeftRadius = card.style.borderTopRightRadius = card.style.borderBottomLeftRadius = card.style.borderBottomRightRadius = 5;
+            post.Clear(); bool flat = u.Narrow || u.Low; float w = flat ? Mathf.Min(u.W - 20, 440) : 336, gap = u.W - 20 - 300 - 92; bool beside = u.Low && !u.Narrow && gap > 380; if (beside) w = Mathf.Min(440, gap); var n = nowPost; int hue = Mathf.Abs(n.head.Length + n.head[0]); var card = Ink.Box("paper").Hit().Pad(9, 9); card.style.width = w; card.style.borderTopLeftRadius = card.style.borderTopRightRadius = card.style.borderBottomLeftRadius = card.style.borderBottomRightRadius = 5;
             var words = Ink.Box("", Ink.T(n.kind, 14, "b", Ink.Hc ? Color.black : Ink.Teal), Ink.T(n.head, flat ? 24 : 32, "d", Ink.Hc ? Color.black : Ink.Red), Ink.T(n.text, flat ? 15 : 16, "wrap").Gap(0, 3)); var x = new Btn(null, "chip round", () => Dismiss(), "close", 14, 20).Wh(46, 46).At(null, 2, 2);
             if (flat) { card.Cls("row"); card.style.alignItems = Align.Stretch; card.Add(Front(n.model, w * .30f, 116 * Mathf.Lerp(1, Ink.K, .8f), hue)); words.Grow().Pad(12, 2); words.style.paddingRight = 2; words[1].style.paddingRight = 40; card.Add(words); } else { card.Add(Front(n.model, w - 18, 176, hue)); words.Pad(8, 9); card.Add(words); } card.Add(x);
-            if (flat) post.At(Mathf.Max(0, (u.W - 20 - w) / 2), null, null, u.Hud.Lift + 6); else post.At(null, null, 0, 138); if (!Prefs.Calm && !flat) card.Turn(1.6f); post.Add(card); post.Show(true);
+            postB = beside ? 0 : u.Hud.Lift + 6; if (flat) post.At(beside ? 300 + (gap - w) / 2 : Mathf.Max(0, (u.W - 20 - w) / 2), null, null, postB); else post.At(null, null, 0, 138); if (!Prefs.Calm && !flat) card.Turn(1.6f); post.Add(card); post.Show(true);
         }
         public bool Dismiss() { if (postT <= 0) return false; postT = .01f; return true; }
 

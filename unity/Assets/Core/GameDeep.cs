@@ -11,7 +11,7 @@ namespace NLS
         /// <summary>0 no, 1 ready (hold!), 2 charging, 3 breaking through, 4 over. ClimaxT = seconds in 3 and 4.</summary>
         public int Climax; public float ClimaxT => climaxT;
         public int Gathered;                                                 // creatures at warm chimneys right now
-        public float Squash => .30f + .70f * MathF.Pow(1 - Depth / DeepMetres, 1.2f);      // how much of an eruption survives the weight of water
+        public float Squash => .36f + .64f * MathF.Pow(1 - Depth / DeepMetres, 1.2f);      // how much of an eruption survives the weight of water
         public float Lift => 1 + .05f * Gathered;                            // what the crowd does about it
         float climaxT, deepUp, rise, deepBase = -42, deepHold; int elderN, deepMarks; readonly List<Vent> fieldVents = new();
 
@@ -27,7 +27,7 @@ namespace NLS
         float DeepPour(Blast b, float vol)
         {
             if (Climax >= 3) return Math.Min(vol, 1.2f); float share = vol / Math.Max(.001f, b.Vol), p = Math.Min(3, b.Power);
-            float m = 3.1f * MathF.Pow(ThroatMul[lv[UThroat]], .3f) * Squash * Lift * (p <= 1 ? p : MathF.Pow(p, 1.55f)) * (b.Right ? 1.35f : 1) * (lv[UPillow] > 0 ? 1.45f : 1) * (Temper == Temper.Steep ? 1.12f : 1) * (b.R == Recipe.Thick ? 1.05f : 1) * (lv[UTogether] > 0 ? 1.15f : 1);
+            float m = 1.12f * MathF.Pow(ThroatMul[lv[UThroat]], .3f) * Squash * Lift * (p <= 1 ? p : MathF.Pow(p, 1.35f)) * (b.Right ? 1.35f : 1) * (lv[UPillow] > 0 ? 1.45f : 1) * (Temper == Temper.Steep ? 1.12f : 1) * (b.R == Recipe.Thick ? 1.05f : 1) * (lv[UTogether] > 0 ? 1.15f : 1);
             if (b.V != 0) m *= .4f; rise += m * share; return share * Math.Min(4.5f, b.Vol);
         }
 

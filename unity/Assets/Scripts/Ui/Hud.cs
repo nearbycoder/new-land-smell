@@ -42,7 +42,7 @@ namespace NLS
             sleep = new Btn("Go to sleep", "red fade gone fromL", () => u.Cards.AskSleep(), "moon", 17).Gap(0, 12); sleep.style.alignSelf = Align.FlexStart;
             tl = Ink.Box("", Ink.Row(tag, gain.Gap(12)), goalBox, sleep).At(0, 0); tl.style.alignItems = Align.FlexStart; layer.Add(tl);
             // corner
-            gear = new Btn(null, "chip round", () => u.Open("pause"), "gear").Wh(50, 50); book = new Btn(null, "chip round", () => u.Open("book"), "book").Wh(50, 50).Gap(0, 0, 10); right = Ink.Box("", Ink.Row(book, gear)).At(null, 0, 0); right.style.alignItems = Align.FlexEnd; reqBox = Ink.Box().Gap(0, 12); reqBox.style.alignItems = Align.FlexEnd; right.Add(reqBox); layer.Add(right); if (nar) reqBox.At(null, 158 * Mathf.Lerp(1, Ink.K, .8f), 0);
+            gear = new Btn(null, "chip round", () => u.Open("pause"), "gear").Wh(50, 50); book = new Btn(null, "chip round", () => u.Open("book"), "book").Wh(50, 50).Gap(0, 0, 10); right = Ink.Box("", Ink.Row(book, gear)).At(null, 0, 0); right.style.alignItems = Align.FlexEnd; reqBox = Ink.Box().Gap(0, 12); reqBox.style.alignItems = nar ? Align.FlexStart : Align.FlexEnd; (nar ? tl : right).Add(reqBox); layer.Add(right);
             // below
             inside = new Btn(null, "chip round first", () => u.OpenInside(), "inside", 18, nar || low ? 46 : 54); float si = nar || low ? 72 : 86; inside.Wh(si, si); inside.style.backgroundColor = Ink.Hc ? Color.white : Ink.Kraft; glint = new Pic(-1, -1, (p, w, h) => { Ink.Arc(p, Ink.Hc ? Color.black : Ink.Gold, w / 2, h / 2, w / 2 - 2.5f, 5); Ink.Arc(p, Ink.Red, w / 2, h / 2, w / 2 - 6.5f, 1.4f); }); glint.Cls("fill"); inside.Add(glint); badgeT = Ink.T("", 14, "b", Ink.Cream, TextAnchor.MiddleCenter); badge = Ink.Box("badge", badgeT); inside.Add(badge);
             inBox = Ink.Box("fade gone fromB", inside, Ink.T("Inside", 15, "b over", Ink.Cream, TextAnchor.MiddleCenter).Gap(0, 4)).At(null, null, 0, 0); inBox.style.alignItems = Align.Center; layer.Add(inBox);
@@ -56,7 +56,7 @@ namespace NLS
         void Mark(Btn b, bool on) { if (b.ClassListContains("on") == on) return; b.EnableInClassList("on", on); b.Remove(b.Pict); b.Insert(0, b.Pict = Ink.I(b.name, u.Narrow || u.Low ? 22 : 26, on ? Ink.Cream : Ink.Dark, on ? Ink.Teal : Ink.Paper)); }
 
         public void Reset(Game g) { shown = -1; goalWas = null; play = 0; erupts = 0; gained = 0; foreach (var r in reqs) r.El.RemoveFromHierarchy(); reqs.Clear(); reviews?.Clear(); Hint(null); Slow(g, true); }
-        public void SetInside(bool on) { inInside = on; if (layer == null) return; right.See(!on); goalBox.parent.style.opacity = 1; goalBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; inBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; chips.parent.See(!on); if (on) Dim(false); }
+        public void SetInside(bool on) { inInside = on; if (layer == null) return; right.See(!on); reqBox.See(!on); goalBox.parent.style.opacity = 1; goalBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; inBox.style.visibility = on ? Visibility.Hidden : StyleKeyword.Null; chips.parent.See(!on); if (on) Dim(false); }
         public void Refresh() => Slow(u.G, true);
         void Dim(bool on) => layer.EnableInClassList("dim", on);
 
@@ -73,7 +73,7 @@ namespace NLS
             if ((slow -= dt) < 0) Slow(g, false);
             for (int i = 0; i < pops.Count; i++) { var p = pops[i]; if (p.T <= 0) continue; p.T -= dt; if (p.T <= 0 || !u.World(p.At, out var at)) { p.L.See(false); p.T = 0; continue; } p.L.See(true); float a = 1 - p.T / p.Life; p.L.style.left = at.x; p.L.style.top = at.y - 30 - (Prefs.Calm ? 0 : a * 46); p.L.style.opacity = Mathf.Clamp01(p.T * 3) * Mathf.Clamp01(a * 12); float z = Prefs.Calm ? 1 : 1 + Mathf.Max(0, .16f - a) * 3; p.L.style.scale = new Scale(new Vector2(z, z)); }
             for (int i = reviews.childCount - 1; i >= 0; i--) { var e = reviews[i]; float left = (float)e.userData - dt; e.userData = left; if (left < 0) { if (left < -.5f) e.RemoveFromHierarchy(); else if (!e.ClassListContains("gone")) e.AddToClassList("gone"); } }
-            Hints(g, dt);
+            if (u.Narrow || u.Low) reviews.See(!u.Cards.Posting); Hints(g, dt);
         }
 
         void Slow(Game g, bool all)

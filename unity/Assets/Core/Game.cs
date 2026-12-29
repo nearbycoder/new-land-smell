@@ -93,7 +93,7 @@ namespace NLS
             else if (lv[UHum] > 0 && sinceHold > 1.1f && !Hushed)
             {
                 Humming = true; if (!Pulling) { if (humT <= 0) { HumLook(); humT = 14; } humT -= Dt; Pulling = true; PullX = humX; PullZ = humZ; MainVent = NearestVent(PullX, PullZ); }
-                Build(.5f); if (Pressure >= 1 && blasts.Count == 0) Release(1, true);          // never on top of the last one: land has to cool to grow
+                bool lift = lv[UGas] > 0 && Act == 5; Build(lift ? .9f : .5f); if (Pressure >= (lift ? 2.5f : 1) && blasts.Count == 0) Release(lift ? 2.5f : 1, true);          // never on top of the last one: land has to cool to grow
             }
             else Pressure = Math.Max(floor, Pressure - Dt * .8f);
             Band();
@@ -243,7 +243,7 @@ namespace NLS
         /// <summary>A summit only gets so tall for its island. After that most of the lava finds its own way down inside and comes out low on the flank, on the side you are pointing at, where it makes coast and not more mountain. Tubes do this for any island.</summary>
         float Breakout(Blast b, out float x, out float z)
         {
-            x = b.X; z = b.Z; float right = .35f + .24f * MathF.Sqrt(F.Area), tall = Math.Clamp((F.Ground(b.X, b.Z) / (right * (Temper == Temper.Steep ? 1.4f : 1)) - .65f) / .5f, 0, 1), wide = Math.Clamp((F.Area - 250) / 900, 0, 1), share = Math.Min(.88f, Math.Max(.85f * tall, .55f * wide) + (lv[UTubes] > 0 ? .2f : 0)); if (share < .05f) return 0;
+            x = b.X; z = b.Z; float right = .35f + .24f * MathF.Sqrt(F.Area), tall = Math.Clamp((F.Ground(b.X, b.Z) / (right * (Temper == Temper.Steep ? 1.4f : 1)) - .65f) / .5f, 0, 1), wide = Math.Clamp((F.Area - 220) / 700, 0, 1), share = Math.Min(.9f, Math.Max(.85f * tall, .68f * wide) + (lv[UTubes] > 0 ? .2f : 0)); if (share < .05f) return 0;
             float dx = b.AX - b.X, dz = b.AZ - b.Z, d = MathF.Sqrt(D2(dx, dz)); if (d < 3) return 0; dx /= d; dz /= d; float most = Math.Min(d, 24 + 8 * lv[UArm]), r = 3; while (r < most && F.Ground(b.X + dx * (r + 1), b.Z + dz * (r + 1)) > F.SeaY + .3f) r += .75f;
             x = b.X + dx * r; z = b.Z + dz * r; return share;
         }
@@ -324,7 +324,7 @@ namespace NLS
         void Bolt(AshCloud c)
         {
             c.Charge = 0; c.Life -= 9; float x = Math.Clamp(c.X + Rnd.Range(-2.5f, 2.5f), -60, 60), z = Math.Clamp(c.Z + Rnd.Range(-2.5f, 2.5f), -60, 60), y = Math.Max(F.SeaY, F.Top(x, z));
-            Emit(EvKind.Lightning, c.X, c.Y, c.Z, 1, 0, null, x, y, z); Pay(Income(40), x, y, z, "crystal_open"); React("bolt", 1); boltsN++;
+            Emit(EvKind.Lightning, c.X, c.Y, c.Z, 1, 0, null, x, y, z); Pay(Income(5), x, y, z, "crystal_open"); React("bolt", 1); boltsN++;
             if (F.Ground(x, z) > F.SeaY + .3f && Climax == 0) AddSite("shards", x, z, null, .7f + .5f * Rnd.Next(), Rnd.Next() * 6.28f);        // a tree of glass where it struck
         }
         int boltsN, rocksIn;
@@ -335,25 +335,33 @@ namespace NLS
             float arm = lv[UArm]; ref var p = ref fp; p = FlowParams.Default; p.Pull = Pulling || Phase == Phase.Ending && In.Aim; p.PX = PullX; p.PZ = PullZ;
             p.PullR = 16 + 7 * arm; p.PullF = (.55f + .26f * arm) * (Holding || Erupting ? 1.2f : 1); p.Cool = CoolMul[lv[UWarm]] * (lv[UTubes] > 0 ? .8f : 1) * Crust; p.Fluid = lv[UTubes] > 0 ? 1.15f : 1;
             p.Yield = Temper == Temper.Steep ? 1.35f : Temper == Temper.Gentle ? .8f : 1; p.Rain = Rain; p.Spray = lv[UShake] > 0 ? 2.6f : 1; p.PoolMul = lv[USprings] > 0 ? 1.6f : .6f; p.WaterCool = lv[UTubes] > 0 ? .8f : 1;
-            p.LifeMul = DirtMul[lv[UDirt]] * (Temper == Temper.Gentle ? 1.3f : Temper == Temper.Loud ? .8f : 1); p.SoilMul = (1 + .3f * lv[UDirt]) * (Has("fire") ? 1.8f : 1); p.FoamRafts = true;
+            p.LifeMul = DirtMul[lv[UDirt]] * ActLife[Math.Clamp(Act, 0, 5)] * (Temper == Temper.Gentle ? 1.3f : Temper == Temper.Loud ? .8f : 1); p.SoilMul = (1 + .3f * lv[UDirt]) * (Has("fire") ? 1.8f : 1); p.FoamRafts = true;
             if (FieldEvery <= 1) F.Step(Dt, p, Rafts); else if (++fieldSkip % FieldEvery == 0) F.Step(Dt * FieldEvery, p, Rafts);
             Mark(2); Area = F.Area; Peak = F.Peak; Green = F.Green; if (Area > BestArea) BestArea = Area;
             Shape.Scan(this); ReadHaps(); ReadNews();
         }
         /// <summary>The more lava lies about, the faster all of it sets: an island must never be one hot lake with nowhere to stand.</summary>
-        float Crust { get { float x = F.LavaVol / (220 + 90 * lv[UWarm] + (Act == 3 ? 200 : 0)); return x <= .5f ? 1 : Math.Min(16, .6f + .55f * x + .5f * x * x); } }
+        float Crust { get { float x = F.LavaVol / (220 + 90 * lv[UWarm] + (Act == 3 ? 200 : 0)), wide = 1 + 9 * Math.Clamp(F.HotCells * .25f / (280 + F.Area) - .17f, 0, .5f); return wide * (x <= .5f ? 1 : Math.Min(16, .6f + .55f * x + .5f * x * x)); } }
         /// <summary>With a lot of lava still lying about, the next eruption brings up less: somebody who never stops pressing gets a growing island too, and not one hot lake that burns everybody's garden.</summary>
-        float Choke { get { if (Act >= 5) return 1; float x = Math.Max(F.LavaVol / (330 + .3f * F.Area) - .6f, F.HotCells * .25f / (280 + F.Area) * 2 - .55f); return x <= 0 ? 1 : 1 / ((1 + 2.2f * x) * (1 + 2.2f * x)); } }
+        float Choke { get { if (Act >= 5) return 1; float x = Math.Max(F.LavaVol / (330 + .3f * F.Area) - .6f, F.HotCells * .25f / (280 + F.Area) * 2 - .55f); float big = Act < 2 ? 1 : 1 + F.Area / ((Act == 3 ? 1400 : 900) * (onlyLand ? 3 : 1)); return x <= 0 ? 1 / big : 1 / (big * (1 + 2.2f * x) * (1 + 2.2f * x)); } }
         /// <summary>For the balance bot only: 2 or 3 = the ground moves in longer steps, so a whole game takes a minute. Always 1 in the real game.</summary>
         public static int FieldEvery = 1; int fieldSkip;
 #if NLS_BOT
         /// <summary>For the bot's checks: this sea with every upgrade already bought.</summary>
         public static Game AllBought(int seed, int act) { var g = New(seed); for (int i = 0; i < g.lv.Length; i++) g.lv[i] = Data.Ups[i].Max; g.OpenSea(act); g.Phase = Phase.Play; return g; }
+        /// <summary>For the bot: this act as somebody who plays normally reaches it.</summary>
+        public static Game Typical(int seed, int act)
+        {
+            var g = New(seed); double cap = act == 2 ? 2500 : act == 3 ? 6e5 : act == 4 ? 3e7 : 4e8; for (int i = 0; i < g.lv.Length; i++) if (Data.Ups[i].Act < act) while (g.lv[i] < Data.Ups[i].Max && Data.Price(Data.Ups[i], g.lv[i]) < cap) g.lv[i]++;
+            double[] old = { 0, 28, 2400, 9e4, 7e5 }; for (int k = 1; k < act; k++) { g.Act = k; var o = g.Snapshot(Data.IslandNames[k - 1]); o.Rate = old[k]; g.Chain.Add(o); g.mems.Add(Data.Mems[(seed + k * 5) % Data.Mems.Length].Id); }
+            g.OpenSea(act); g.Phase = Phase.Play; return g;
+        }
         public int BlastsNow => blasts.Count; public int CracksNow => CountVents(2);
         public static readonly double[] Spent = new double[8]; static long markAt; static void Mark(int i) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); if (i > 0) Spent[i] += (t - markAt) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; markAt = t; }
 #else
         [System.Diagnostics.Conditional("NLS_BOT")] static void Mark(int i) { }
 #endif
+        static readonly float[] ActLife = { 1, 1, 1.45f, 1.7f, 1.7f, 1 };        // bigger seas, busier volcanoes: the green keeps up
         static readonly float[] CoolMul = { 1, .78f, .62f, .5f, .4f }, DirtMul = { 1.6f, 2.2f, 2.9f, 3.7f, 4.6f, 5.6f };
         void ReadHaps()
         {

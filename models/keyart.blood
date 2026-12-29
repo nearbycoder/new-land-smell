@@ -129,8 +129,10 @@ priv fn puff(from: bloodshot.V3, go: bloodshot.V3, r0: f32, r1: f32, n: u64, see
 
 // ------------------------------------------------------------------ our own models, as the game has them
 @derive(Copy)
-priv struct Look { name: str, base: u32, rough: f32, thin: f32 }
-priv fn looks() -> [Look; 14] { [Look { name: "bark", base: 0x7A5C42, rough: 0.8, thin: 0.0 }, Look { name: "wood", base: 0xA97B4E, rough: 0.6, thin: 0.0 }, Look { name: "paint", base: 0xE8E0D0, rough: 0.45, thin: 0.0 }, Look { name: "thatch", base: 0xC9A765, rough: 0.85, thin: 0.0 }, Look { name: "leaf", base: 0x4F8A3A, rough: 0.45, thin: 0.35 }, Look { name: "palm", base: 0x5E9A3C, rough: 0.38, thin: 0.35 }, Look { name: "grass", base: 0x7FAE48, rough: 0.55, thin: 0.35 }, Look { name: "moss", base: 0x5F7F35, rough: 0.9, thin: 0.0 }, Look { name: "rock", base: 0x2E2C33, rough: 0.30, thin: 0.0 }, Look { name: "basalt", base: 0x2A282E, rough: 0.28, thin: 0.0 }, Look { name: "petal", base: 0xF07A9A, rough: 0.5, thin: 0.3 }, Look { name: "feather", base: 0xF4F1EA, rough: 0.6, thin: 0.0 }, Look { name: "eye", base: 0x101014, rough: 0.05, thin: 0.0 }, Look { name: "cloth", base: 0xE0D8C8, rough: 0.8, thin: 0.2 }] }
+priv struct Look { base: u32, rough: f32, thin: f32 }
+priv const NAMES: [str; 14] = ["bark", "wood", "paint", "thatch", "leaf", "palm", "grass", "moss", "rock", "basalt", "petal", "feather", "eye", "cloth"]
+priv const LOOKS: [Look; 14] = [Look { base: 0x7A5C42, rough: 0.8, thin: 0.0 }, Look { base: 0xA97B4E, rough: 0.6, thin: 0.0 }, Look { base: 0xE8E0D0, rough: 0.45, thin: 0.0 }, Look { base: 0xC9A765, rough: 0.85, thin: 0.0 }, Look { base: 0x4F8A3A, rough: 0.45, thin: 0.35 }, Look { base: 0x5E9A3C, rough: 0.38, thin: 0.35 }, Look { base: 0x7FAE48, rough: 0.55, thin: 0.35 }
+    Look { base: 0x5F7F35, rough: 0.9, thin: 0.0 }, Look { base: 0x2E2C33, rough: 0.30, thin: 0.0 }, Look { base: 0x2A282E, rough: 0.28, thin: 0.0 }, Look { base: 0xF07A9A, rough: 0.5, thin: 0.3 }, Look { base: 0xF4F1EA, rough: 0.6, thin: 0.0 }, Look { base: 0x101014, rough: 0.05, thin: 0.0 }, Look { base: 0xE0D8C8, rough: 0.8, thin: 0.2 }]
 @derive(Copy)
 priv struct Piece { mesh: bloodshot.MeshId, look: u64 }
 priv struct Kit { name: str, pieces: Vec<Piece> }
@@ -141,10 +143,10 @@ priv fn same(b: Vec<u8>, i: u64, n: u64, s: str) -> bool { if s.len() != n { ret
 priv fn load(mut g: bloodshot.Geometry3D, dir: str, name: str, dark: f32) -> Kit needs { std.sys.Fs, std.sys.Stdio } fails { bloodshot.Error } {
     let o = Kit { name: name.clone(), pieces: [] }; let path = "${dir}/${name}.bsm"
     let b = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("no model $path"); return o } }
-    let i = 4 + word(b, 0).to_u64(); let parts = word(b, i).to_u64(); i += 4; let all = looks()
+    let i = 4 + word(b, 0).to_u64(); let parts = word(b, i).to_u64(); i += 4
     for k in 0..parts {
-        i += 4 + word(b, i).to_u64(); let n = word(b, i).to_u64(); i += 4; let look = 2u64; for l in 0..14u64 { if same(b, i, n, all[l].name) { look = l } }; i += n
-        let m = mesh(); let paint: Vec<bloodshot.Paint3D> = []; let count = word(b, i).to_u64(); i += 4; let base = hex(all[look].base)
+        i += 4 + word(b, i).to_u64(); let n = word(b, i).to_u64(); i += 4; let look = 2u64; for l in 0..14u64 { if same(b, i, n, NAMES[l]) { look = l } }; i += n
+        let m = mesh(); let paint: Vec<bloodshot.Paint3D> = []; let count = word(b, i).to_u64(); i += 4; let base = hex(LOOKS[look].base)
         for c in 0..count { let q: Vec<f32> = []; for w in 0..6u64 { q.push(std.f32.from_bits(word(b, i + w * 4))) }; let d = word(b, i + 24); i += 28
             let p0 = v(q[0], q[1], q[2]); let nn = v(q[3], q[4], q[5]); m.positions.push(p0); m.normals.push(if nn.length() > 0.001 { nn.unit() } else { v(0.0, 1.0, 0.0) }); m.uvs.push(bloodshot.UV3D { u: 0.0, v: 0.0 }); paint.push(bloodshot.Paint3D { tint: base.lerp(hex(d & 0xFFFFFFu32), (d >> 24u32).to_f32() / 255.0).mul(dark), source: p0 }) }
         let ic = word(b, i).to_u64(); i += 4; for c in 0..ic { m.indices.push(word(b, i)); i += 4 }
@@ -162,24 +164,24 @@ pub struct Art {
 }
 priv fn spot_on(s: Isle, deg: f32, r: f32) -> bloodshot.V3 { let x = sn(deg * RAD) * r; let z = cs(deg * RAD) * r; v(x, s.height(x, z), z) }
 priv fn plant(s: Isle, mut g: bloodshot.Geometry3D, dir: str) -> Vec<Put> needs { std.sys.Fs, std.sys.Stdio } fails { bloodshot.Error } {
-    let o: Vec<Put> = []; let palm1 = load(mut g, dir, "palm1", 1.0)?; let palm2 = load(mut g, dir, "palm2", 1.0)?; let young = load(mut g, dir, "palm_young", 1.0)?
+    let o: Vec<Put> = []; let palms: Vec<Kit> = []; for n in ["palm1", "palm2", "palm_young"] { palms.push(load(mut g, dir, n, 1.0)?) }
     if s.icon {
-        for (a, r, k, y) in [(52.0f32, 9.9f32, 1.15f32, 20.0f32), (66.0, 9.0, 1.35, 140.0), (80.0, 10.3, 1.2, 250.0), (39.0, 10.8, 0.95, 80.0), (94.0, 9.6, 1.25, 10.0)] { place(mut o, if y > 100.0 { palm2 } else { palm1 }, spot_on(s, a, r), y, k) }
+        for (a, r, k, y) in [(52.0f32, 9.9f32, 1.15f32, 20.0f32), (66.0, 9.0, 1.35, 140.0), (80.0, 10.3, 1.2, 250.0), (39.0, 10.8, 0.95, 80.0), (94.0, 9.6, 1.25, 10.0)] { place(mut o, palms[if y > 100.0 { 1u64 } else { 0u64 }], spot_on(s, a, r), y, k) }
         return o
     }
-    let hut = load(mut g, dir, "hut1", 1.0)?; let gull = load(mut g, dir, "gull", 1.0)?; let rock1 = load(mut g, dir, "rock1", 0.8)?; let rock2 = load(mut g, dir, "rock2", 0.8)?; let rock3 = load(mut g, dir, "rock3", 0.8)?
-    let grass = load(mut g, dir, "grass1", 1.0)?; let fern = load(mut g, dir, "fern", 1.0)?; let shrub = load(mut g, dir, "shrub1", 1.0)?; let bloom = load(mut g, dir, "tree_bloom", 1.0)?; let flower = load(mut g, dir, "flowers1", 1.0)?; let canoe = load(mut g, dir, "canoe", 1.0)?
+    let hut = load(mut g, dir, "hut1", 1.0)?; let gull = load(mut g, dir, "gull", 1.0)?; let rocks: Vec<Kit> = []; for n in ["rock1", "rock2", "rock3"] { rocks.push(load(mut g, dir, n, 0.8)?) }
+    let low: Vec<Kit> = []; for n in ["grass1", "fern", "shrub1", "flowers1"] { low.push(load(mut g, dir, n, 1.0)?) }; let bloom = load(mut g, dir, "tree_bloom", 1.0)?; let canoe = load(mut g, dir, "canoe", 1.0)?
     let hd = 47.0f32; let hp = spot_on(s, hd, 9.75); place(mut o, hut, v(hp.x, hp.y - 0.02, hp.z), hd - 14.0, 1.12)
     // the ring of palms: two rows, a gap in front of the hut
     for i in 0..34u64 { let a = 6.0 + 122.0 * (i.to_f32() + 0.7 * (rnd(i * 3 + 1) - 0.5)) / 33.0; let r = if i % 2 == 0 { 11.35 + 0.7 * rnd(i * 3 + 2) } else { 8.6 + 1.0 * rnd(i * 3 + 2) }; let off = std.f32.abs(a - hd); if (r > 10.0 && off < 13.0) || (r <= 10.0 && off < 11.0) { continue }
-        let q = spot_on(s, a, r); if q.y < 0.32 || q.y > 5.0 || green_side(s, q.x, q.z) < 0.5 { continue }; place(mut o, if i % 3 == 0 { palm2 } else if i % 7 == 1 { young } else { palm1 }, q, rnd(i * 3 + 3) * 360.0, 0.80 + 0.36 * rnd(i * 3 + 4)) }
+        let q = spot_on(s, a, r); if q.y < 0.32 || q.y > 5.0 || green_side(s, q.x, q.z) < 0.5 { continue }; place(mut o, palms[if i % 3 == 0 { 1u64 } else if i % 7 == 1 { 2u64 } else { 0u64 }], q, rnd(i * 3 + 3) * 360.0, 0.80 + 0.36 * rnd(i * 3 + 4)) }
     for (a, r, k) in [(34.0f32, 8.4f32, 0.85f32), (60.0, 7.9, 0.9), (84.0, 8.6, 0.95), (22.0, 9.2, 0.7)] { let q = spot_on(s, a, r); place(mut o, bloom, q, a * 7.0, k) }
-    for i in 0..620u64 { let a = -5.0 + 140.0 * rnd(i * 7 + 501); let r = 6.0 + 6.4 * rnd(i * 7 + 502); let q = spot_on(s, a, r); if q.y < 0.60 || q.y > 5.2 || green_side(s, q.x, q.z) < 0.62 || q.sub(hp).length() < 1.5 { continue }; let k = rnd(i * 7 + 503); place(mut o, if k < 0.55 { grass } else if k < 0.72 { fern } else if k < 0.90 { shrub } else { flower }, q, rnd(i * 7 + 504) * 360.0, 0.7 + 0.6 * rnd(i * 7 + 505)) }
+    for i in 0..620u64 { let a = -5.0 + 140.0 * rnd(i * 7 + 501); let r = 6.0 + 6.4 * rnd(i * 7 + 502); let q = spot_on(s, a, r); if q.y < 0.60 || q.y > 5.2 || green_side(s, q.x, q.z) < 0.62 || q.sub(hp).length() < 1.5 { continue }; let k = rnd(i * 7 + 503); place(mut o, low[if k < 0.55 { 0u64 } else if k < 0.72 { 1u64 } else if k < 0.90 { 2u64 } else { 3u64 }], q, rnd(i * 7 + 504) * 360.0, 0.7 + 0.6 * rnd(i * 7 + 505)) }
     // black rocks along the young shore
-    for i in 0..40u64 { let a = -165.0 + 165.0 * rnd(i * 9 + 901); if std.f32.abs(a - s.stream) < 15.0 { continue }; let r = 11.8 + 2.4 * rnd(i * 9 + 902); let q = spot_on(s, a, r); place(mut o, if i % 3 == 0 { rock1 } else if i % 3 == 1 { rock2 } else { rock3 }, v(q.x, mx(-0.35, q.y - 0.15), q.z), rnd(i * 9 + 903) * 360.0, 0.45 + 0.75 * rnd(i * 9 + 904)) }
+    for i in 0..40u64 { let a = -165.0 + 165.0 * rnd(i * 9 + 901); if std.f32.abs(a - s.stream) < 15.0 { continue }; let r = 11.8 + 2.4 * rnd(i * 9 + 902); let q = spot_on(s, a, r); place(mut o, rocks[i % 3], v(q.x, mx(-0.35, q.y - 0.15), q.z), rnd(i * 9 + 903) * 360.0, 0.45 + 0.75 * rnd(i * 9 + 904)) }
     let cq = spot_on(s, 33.0, 13.0); place(mut o, canoe, v(cq.x, mx(0.05, cq.y), cq.z), 60.0, 0.9)
     // the first rock, and the gull that found it
-    place(mut o, rock1, v(-10.6, -0.30, 19.5), 30.0, 1.9); place(mut o, rock2, v(-8.7, -0.30, 20.4), 200.0, 0.9); place(mut o, gull, v(-10.6, 1.55, 19.5), 62.0, 2.2)
+    place(mut o, rocks[0], v(-10.6, -0.30, 19.5), 30.0, 1.9); place(mut o, rocks[1], v(-8.7, -0.30, 20.4), 200.0, 0.9); place(mut o, gull, v(-10.6, 1.55, 19.5), 62.0, 2.2)
     o
 }
 priv fn material(l: Look) -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), roughness: l.rough, diffuse_transmission: l.thin } }
@@ -204,7 +206,7 @@ impl bloodshot.Painter for Art {
             // the stream lights the rock beside it
             for i in 0..8u64 { let t = 0.10 + 0.115 * i.to_f32(); let q = r.s.path(t); let y = mx(0.0, r.s.height(q.x, q.z)) + 0.9; stage.scene3d.point_light(r.card, bloodshot.PointLight3D { position: v(q.x, y, q.z), intensity: v(5.2, 1.35, 0.16).mul(if i == 7 { 1.8 } else { 1.0 }), radius: 0.35, softening2: 0.25, specular_scale: 0.4 }) }
             stage.scene3d.point_light(r.card, bloodshot.PointLight3D { position: v(0.0, r.s.rim() + 0.4, 0.0), intensity: v(16.0, 4.6, 0.6), radius: 0.5, softening2: 0.3, specular_scale: 0.3 })
-            let all = looks(); for q in r.puts { stage.scene3d.instance(q.mesh, q.x, material(all[q.look])) }
+            for q in r.puts { stage.scene3d.instance(q.mesh, q.x, material(LOOKS[q.look])) }
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { bloom_threshold: 1.6, bloom_intensity: 0.10, bloom_radius_px: 26.0, star_intensity: 0.0, vignette: 0.08 })
         }
     }

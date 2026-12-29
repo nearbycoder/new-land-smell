@@ -140,11 +140,13 @@ Shader "NLS/Land"
                 half press = _Swell.z*exp(-dot(s0, s0)/max(_Swell.w*1.6, .01)); float2 fd = xz-_Finger.xz; float fr = length(fd); half pull = _Finger.w*exp(-fr*fr*.05);
                 [branch] if (max(heat, press) > .008)
                 {
-                    half h = saturate(max(heat, press*.9)+pull*cover*.10); Melt z = Molten(xz, h, A.y, G.xy, 1-cover, n0.r*.6+n1.r*.4, t, px.xz, py.xz); half skin = cover*(1-z.open);
-                    half3 rp = Ropes(xz, 8.5, t*.55, n1.g*.8+n0.g*2); half2 rip = fd/max(fr, .2)*cos(fr*3.2-t*7)*pull*.25;
-                    n = normalize(n+(half3(rp.x, 0, rp.y)*.34*skin+half3(rip.x, 0, rip.y)*cover)*_LabA.y);
-                    half silver = saturate(1.25-h*1.5)*(.45+.55*rp.z); alb = lerp(alb, half3(.030, .029, .030)+half3(.17, .17, .18)*silver*(.5+z.fine*.8), skin*.85); metal = skin*.55*silver; rough = lerp(rough, .30+.26*z.fine, skin*.8);
-                    alb *= 1-z.open*.9; glow = z.glow*(1+pull*.5)*lerp(.55, 1.12, lerp(1, rp.z, cover)); ao = lerp(ao, 1, z.open);
+                    half h = saturate(max(heat, press*.9)+pull*cover*.10); half4 rp = Ropes(xz, 8.5, t*.55, n1.g*.8+n0.g*2);
+                    h *= lerp(1, lerp(.66, 1, smoothstep(0, .75, A.y))*lerp(.80, 1, smoothstep(.2, .75, dot(N, v))), cover);      // thin rims and turned-away sides are cooler: that is what makes it look round
+                    Melt z = Molten(xz, h, A.y, G.xy, 1-cover, n0.r*.6+n1.r*.4, t, rp, px.xz, py.xz); half skin = cover*(1-z.open);
+                    half2 rip = fd/max(fr, .2)*cos(fr*3.2-t*7)*pull*.25;
+                    n = normalize(lerp(n, N, cover*(.35+.65*z.open))+(half3(rp.x, 0, rp.y)*.34*skin+half3(rip.x, 0, rip.y)*cover)*_LabA.y);
+                    half silver = saturate(1.25-h*1.5)*(.45+.55*rp.z); alb = lerp(alb, half3(.020, .019, .020)+half3(.055, .055, .060)*silver*(.5+z.fine*.8), skin*.85); metal = skin*.55*silver; rough = lerp(lerp(rough, .30+.26*z.fine, skin*.8), .8, z.open);
+                    alb *= 1-z.open*.9; glow = z.glow*(1+pull*.5)*lerp(1, lerp(.84, 1.08, rp.z), cover); ao = lerp(ao, 1, z.open);
                 }
                 sheen *= 1-damp; metal = max(metal, sheen*.22*b.a); alb += sheen*b.a*b.a*half3(.05, .052, .058);
 

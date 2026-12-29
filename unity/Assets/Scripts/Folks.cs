@@ -44,10 +44,10 @@ namespace NLS
         void Show(Body b, Vector3 p, Quaternion q, float glow = 0)
         {
             if (!b.M.Ok || !Sees(p, b.M.Bounds.extents.magnitude * b.Size + 2)) { ClearQ(); return; }
-            float age = T - b.Born, s = b.Size; if (age < .6f) { float k = Mathf.Max(.01f, 1 - Mathf.Exp(-8 * age) * Mathf.Cos(12 * age)); s *= k; } if (b.Gone) s *= Mathf.Clamp01(1 - b.Act);
+            float age = T - b.Born, s = b.Size * (1 + grow * (b.Name is "whale" or "manta" or "ferry" ? .12f : b.Name is "boat" or "dolphin" ? .3f : .45f)); if (age < .6f) { float k = Mathf.Max(.01f, 1 - Mathf.Exp(-8 * age) * Mathf.Cos(12 * age)); s *= k; } if (b.Gone) s *= Mathf.Clamp01(1 - b.Act);
             Models.Put(b.M, Matrix4x4.TRS(p, q, new Vector3(s, s, s)), new Vector4(1, 1, 1, -1000), new Vector4(1e9f, b.Seed, glow, 1e9f), 0, Off_(p, farAt)); Drawn++;
         }
-        float farAt = 48; bool Off_(Vector3 p, float d) { p -= eye; return p.sqrMagnitude > d * d; }      // far away the light version of the model will do
+        float farAt = 48, grow; /* 0 near .. 1 far: small folk are drawn a little bigger from far away, so they can still be read */ bool Off_(Vector3 p, float d) { p -= eye; return p.sqrMagnitude > d * d; }      // far away the light version of the model will do
         static void ClearQ() { for (int i = 1; i < Models.Q.Length; i++) Models.Q[i] = No; }
         // How a hull lies on the waves: its height and tilt from four places round it.
         static float Ride(float x, float z, float yaw, float half, out Quaternion tilt)
@@ -113,8 +113,8 @@ namespace NLS
         void Canoe(Body b, Folk w)
         {
             float far = Mathf.Abs(w.X - b.P.x) + Mathf.Abs(w.Z - b.P.z); if (far > 12) { b.P.x = w.X; b.P.z = w.Z; } float v = Head(b, w.X, w.Z, w.Speed * 1.2f + far, 3); b.Step += dt * (1.6f + v * 1.2f); float y = Mathf.Max(Ride(b.P.x, b.P.z, b.Yaw, 1.3f, out var q) - .02f, Gr(b.P.x, b.P.z) + .06f); q *= Quaternion.Euler(-v * .8f, 0, b.Roll * .3f + S(T * 1.1f + b.Seed * 7) * 2); var p = new Vector3(b.P.x, y, b.P.z); b.P.y = y; if (!Sees(p, 3)) return;
-            Models.Put(Models.Get("canoe"), p, q, 1); float s = S(b.Step * 2.2f), side = S(b.Step * .28f) > 0 ? 1 : -1; if (s > .97f && v > .5f) Living.Tell("splash", p + q * new Vector3(side * .5f, 0, .2f), .1f); var Q = Models.Q;
-            for (int k = 0; k < 2; k++) { var m = k == 0 ? b.M : Models.Get(b.Seed < .5f ? "villager2" : "child"); float a = -62 + (k == 0 ? s : -s * .8f) * 34; Q[Limb.ArmL] = Z(side * 14) * X(a); Q[Limb.ArmR] = Z(side * 14) * X(a - 12); Q[Limb.LegL] = Q[Limb.LegR] = X(-84); Q[Limb.Head] = Quaternion.Euler(-4, S(T * .7f + k * 2 + b.Seed * 9) * 24, 0); Models.Put(m, p + q * new Vector3(0, .02f, k == 0 ? .42f : -.45f), q * X(6 + (k == 0 ? s : -s) * 7), 1.0f); Drawn++; }
+            float cs = 1 + .3f * grow; Models.Put(Models.Get("canoe"), p, q, cs); float s = S(b.Step * 2.2f), side = S(b.Step * .28f) > 0 ? 1 : -1; if (s > .97f && v > .5f) Living.Tell("splash", p + q * new Vector3(side * .5f, 0, .2f), .1f); var Q = Models.Q;
+            for (int k = 0; k < 2; k++) { var m = k == 0 ? b.M : Models.Get(b.Seed < .5f ? "villager2" : "child"); float a = -62 + (k == 0 ? s : -s * .8f) * 34; Q[Limb.ArmL] = Z(side * 14) * X(a); Q[Limb.ArmR] = Z(side * 14) * X(a - 12); Q[Limb.LegL] = Q[Limb.LegR] = X(-84); Q[Limb.Head] = Quaternion.Euler(-4, S(T * .7f + k * 2 + b.Seed * 9) * 24, 0); Models.Put(m, p + q * new Vector3(0, .02f, k == 0 ? .42f : -.45f) * cs, q * X(6 + (k == 0 ? s : -s) * 7), cs); Drawn++; }
         }
 
         // Canoes stay on the sand where they came in. The oldest is taken home when there are too many; lava sends them all off.
@@ -231,7 +231,7 @@ namespace NLS
         float Floor(Site s) { float y = Gr(s.X, s.Z); return s.Model is "dock" ? Sea + .12f : s.Model == "stilt_house" ? Mathf.Max(y, Sea - .4f) : y - .02f; }
         void Put(Model m, Site s, Vector3 p, float yaw, float pitch, float roll, float w, float y)
         {
-            if (!m.Ok || !Sees(p, m.Bounds.extents.magnitude + 2)) return; float c = s.Scale; var Q = Models.Q; float t = T + s.Id * 1.7f, wind = Mathf.Atan2(Fx.Wind.x, Fx.Wind.z) * Mathf.Rad2Deg;
+            if (!m.Ok || !Sees(p, m.Bounds.extents.magnitude + 2)) return; float c = s.Scale * (s.Model is "dock" or "pool_edge" ? 1 : 1.06f + .16f * grow); var Q = Models.Q; float t = T + s.Id * 1.7f, wind = Mathf.Atan2(Fx.Wind.x, Fx.Wind.z) * Mathf.Rad2Deg;
             if (m.Nodes.Length > 1) { Q[Limb.Spin] = s.Model == "windmill" ? Z(T * (30 + 50 * g.Rain) + s.Id * 40) : Y(T * 25); Q[Limb.Flag] = Y(wind + 90 - yaw + S(t * 2.3f) * 9) * Z(S(t * 3.1f) * 4); Q[Limb.Light] = Y(T * 40); Q[Limb.Sail] = Y(S(t * .7f) * 8); }
             Models.Put(m, Matrix4x4.TRS(p, Quaternion.Euler(pitch, yaw, roll), new Vector3(c * w, c * y, c * w)), new Vector4(1, 1, 1, -1000), new Vector4(1e9f, s.Id * .618f % 1, 0, 1e9f), 0, Off_(p, farAt * 1.35f));
         }
@@ -377,7 +377,7 @@ namespace NLS
         // ==================================================================== the frame
         public void Frame(Game game, float d, float alpha)
         {
-            g = game; f = g.F; dt = Mathf.Min(d * Mathf.Clamp(Main.Speed, 1, 4), .1f); T = Living.Clock; Drawn = 0; if (!cam) cam = Camera.main; if (!cam || dt <= 0) return; eye = cam.transform.position; GeometryUtility.CalculateFrustumPlanes(cam.projectionMatrix * cam.worldToCameraMatrix, fr); night = Living.Night(g);
+            g = game; f = g.F; dt = Mathf.Min(d * Mathf.Clamp(Main.Speed, 1, 4), .1f); T = Living.Clock; Drawn = 0; if (!cam) cam = Camera.main; if (!cam || dt <= 0) return; eye = cam.transform.position; GeometryUtility.CalculateFrustumPlanes(cam.projectionMatrix * cam.worldToCameraMatrix, fr); night = Living.Night(g); grow = Ease(Mathf.InverseLerp(48, 135, Rig.I ? Rig.I.Distance : 60)) * (g.Act == 5 ? .6f : 1);
             if (lastAct != g.Act) { lastAct = g.Act; wild.Clear(); boats.Clear(); beached.Clear(); homes.Clear(); setAct = -1; whaleT = 0; lidL = lidR = 0; }
             Walkers(); Canoes(); Houses(); if (g.Phase != Phase.Dormant) { Wild(); Boats(); } Things(); Gifts(); settle = false;
         }
@@ -386,7 +386,7 @@ namespace NLS
         public static void See(float t)
         {
             var a = (Environment.GetEnvironmentVariable("NLS_ARGS") ?? "").Split('\x1f'); int i = Array.IndexOf(a, "-see"); if (i < 0 || i + 1 >= a.Length || !I || I.g == null) return;
-            foreach (var one in a[i + 1].Split(';')) { var w = one.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries); float N(int k) => float.Parse(w[k], System.Globalization.CultureInfo.InvariantCulture); if (w.Length < 5 || t > N(4) + .02f) continue; Rig.Pose = new Vector3(N(1), N(2), N(3)); Rig.PoseAt = I.Find(w[0]); return; }
+            foreach (var one in a[i + 1].Split(';')) { var w = one.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries); float N(int k) => float.Parse(w[k], System.Globalization.CultureInfo.InvariantCulture); if (w.Length < 5 || t > N(4) + .02f) continue; if (w[0] == "home") { Rig.Pose = new Vector3(float.NaN, 0, 0); Rig.PoseAt = null; return; } Rig.Pose = new Vector3(N(1), N(2), N(3)); Rig.PoseAt = I.Find(w[0]); return; }
         }
         Vector3 Find(string what)
         {

@@ -177,7 +177,7 @@ namespace NLS
             Watching = n; if (n == 0) return; int crowd = Math.Max(n, (int)(People * .8f)); double tip = crowd * Unit * .5 * Math.Min(1.6, power) * (lv[UNotice] > 0 ? 3 : 1) * (Temper == Temper.Loud ? 2 : 1) * (right ? 1.5 : 1);
             if (Time - lastShow > 2.5) { lastShow = Time; Pay(tip * Math.Min(1.5, Multiplier), x, F.Ground(x, z), z, right ? "trophy" : "hat"); React(right ? "right" : power > 1.2f ? "big" : Night ? "night" : Dusk ? "dusk" : "show", 10); }
         }
-        void Festival() { if (Act == 5 || People < 5) return; festN++; for (int k = 0; k < 6; k++) { float a = Rnd.Next() * 6.283f, r = 9 + 14 * Rnd.Next(), x = VX(MainVent) + MathF.Cos(a) * r, z = VZ(MainVent) + MathF.Sin(a) * r; Emit(EvKind.Fireworks, x, Math.Max(0, F.Ground(x, z)), z, 1, k); } Pay(Income(6), VX(MainVent), Peak, VZ(MainVent), "candle"); }
+        void Festival() { if (Act == 5 || People < 5) return; festN++; for (int k = 0; k < 6; k++) { float a = Rnd.Next() * 6.283f, r = 9 + 14 * Rnd.Next(), x = VX(MainVent) + MathF.Cos(a) * r, z = VZ(MainVent) + MathF.Sin(a) * r; Emit(EvKind.Fireworks, x, Math.Max(0, F.Ground(x, z)), z, 1, k); } Pay(Income(3), VX(MainVent), Peak, VZ(MainVent), "candle"); }
         int festN;
 
         // ---- reviews --------------------------------------------------------------------------------------------

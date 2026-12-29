@@ -27,7 +27,7 @@ namespace NLS
             int i = s.IndexOf(' '); string c = i < 0 ? s : s[..i], r = i < 0 ? "" : s[(i + 1)..].Trim(); var w = r.Split(' '); var u = Ui.I; var g = Main.G; float V(int k) => k < w.Length ? F(w[k]) : 0;
             switch (c)
             {
-                case "open": u.Open(r); break; case "shut": u.Close(); break; case "inside": u.OpenInside(r == "" ? null : r); break; case "up": u.CloseInside(); break; case "room": Inside.I?.Focus((int)V(0)); break;
+                case "open": u.Open(r); break; case "shut": u.Close(); break; case "back": u.Cards.Back(); break; case "inside": u.OpenInside(r == "" ? null : r); break; case "up": u.CloseInside(); break; case "room": Inside.I?.Focus((int)V(0)); break;
                 case "review": { int k = r.IndexOf(':'); g.Reviews.Add(new ReviewLine { Stars = (int)V(0), Who = r[1..k].Trim(), Text = r[(k + 1)..].Trim() }); u.Hud.On(g, new Ev { K = EvKind.Review }); break; }
                 case "card": u.Cards.Try((int)V(0)); break; case "letter": u.Cards.Letter(new OfflineReport { Seconds = 27000, Offerings = 48213, NewPeople = 3, Lines = new[] { "The goats found the new terrace and are pleased with it.", "Somebody left a pineapple. Somebody else left half a pineapple.", "It rained twice. Things grew." } }); break;
                 case "asksleep": u.Cards.AskSleep(); break; case "say": u.Say(r); break; case "deep": u.Cards.On(g, new Ev { K = EvKind.ElderSpeaks, S = r }); break; case "hint": u.Hud.Force(r); break;
