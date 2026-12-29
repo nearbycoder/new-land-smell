@@ -213,7 +213,7 @@ namespace NLS
             int k = (int)((8 + pow * 46) * much); float h = Height(pow); for (int i = 0; i < k; i++) Blob(top, h * R(.5f, 1.15f), .30f, pow);
             for (int i = 0; i < k; i++) Ejecta(top, h * R(.3f, 1.25f), .5f);
             for (int i = (int)(5 + pow * 12); i > 0; i--) { var d = Round(1); if (wet) Puff(top + d * .4f, d * R(1, 3 + pow * 3) + Vector3.up * R(.5f, 2), Steamy, .7f, .3f, (1.5f + pow * 2) * Mathf.Lerp(.55f, 1, Mathf.Clamp01(g.Area / 500)), R(.9f, 1.7f)).Drag = 1.8f; else Puff(top + d * .5f, d * R(1, 3 + pow * 4) + Vector3.up * R(.2f, 1.2f), Dusty, .5f, .3f, 1.2f + pow * 1.6f, R(1, 2), K.Wisp).Drag = 2; }
-            if (wet) { Drops(top, (int)((14 + pow * 40) * much), 4 + pow * 7, 1.5f + pow * 2, .09f + pow * .1f); Ring(top + Vector3.up * .06f, Foam, .5f, 4 + pow * 9, 1.6f, 0, .8f); dome = new DomeS { P = new Vector3(p.x, sea, p.z), Rise = .28f, Hold = .02f, Size = 1.2f + pow * 1.6f, Hot = 1, On = true }; }
+            if (wet) { Drops(top, (int)((14 + pow * 40) * much), 4 + pow * 7, 1.5f + pow * 2, .09f + pow * .1f); Ring(top + Vector3.up * .06f, Foam, .5f, 4 + pow * 9, 1.6f, 0, .5f); dome = new DomeS { P = new Vector3(p.x, sea, p.z), Rise = .28f, Hold = .02f, Size = 1.2f + pow * 1.6f, Hot = 1, On = true }; }
             if (pow > .55f && !deep) Wave(new Vector3(p.x, sea, p.z), 18 + pow * 10, .12f + pow * .25f, 40 + pow * 50);
             if (pow > .8f) Ring(top + Vector3.up * 1.2f, Rgb(1, .93f, .85f), 1, 10 + pow * 12, .7f, 0, .35f);
             if (lucky) Lucky(top);
@@ -397,7 +397,7 @@ namespace NLS
         // ---------------------------------------------------------------- big shapes
         void Wave(Vector3 p, float speed, float h, float max)
         {
-            int k = shocks[0].H <= shocks[1].H ? 0 : 1; shocks[k] = new Shock { P = p, R = 1, V = speed, H = h, Max = max }; float life = max / speed; p.y = sea + .09f; Ring(p, Foam, 1, max, life, 0, Mathf.Clamp01(.35f + h)); if (h > .2f) Ring(p + Vector3.up * .02f, Foam, .6f, max * .72f, life * 1.05f, 0, .4f);
+            int k = shocks[0].H <= shocks[1].H ? 0 : 1; shocks[k] = new Shock { P = p, R = 1, V = speed, H = h, Max = max }; float life = max / speed; p.y = sea + .09f; Ring(p, Foam, 1, max, life, 0, .6f * Mathf.Clamp01(.35f + h)); if (h > .2f) Ring(p + Vector3.up * .02f, Foam, .6f, max * .72f, life * 1.05f, 0, .18f);
             if (h > .24f) { wall = p; wallR0 = 1; wallV = speed * .92f; wallMax = max * .8f; wallH = 1.2f + h * 7; wallR.enabled = true; }
         }
         Vector3 wall; float wallR0, wallV, wallMax, wallH;

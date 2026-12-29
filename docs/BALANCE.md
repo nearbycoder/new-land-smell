@@ -25,9 +25,9 @@ Full runs from a new game to the credits, all three pass every check.
 
 | player | act 1 | act 2 | act 3 | act 4 | act 5 and ending | credits at | longest wait with nothing new |
 |---|---|---|---|---|---|---|---|
-| careful | 8:40 | 26:52 | 17:02 | 18:46 | 41:16 | 1:52:37 | 2.6 min (act 3) |
-| sloppy | 16:00 | 44:50 | 30:15 | 35:15 | 44:09 | 2:50:30 | 3.9 min (act 4) |
-| idle | 18:13 | 37:30 | 32:30 | 32:36 | 30:40 | 2:31:30 | 3.3 min (act 3) |
+| careful | 9:25 | 17:58 | 16:41 | 17:25 | 42:08 | 1:43:37 | 2.5 min (act 5) |
+| sloppy | 16:20 | 36:43 | 26:37 | 30:30 | 47:41 | 2:37:51 | 3.9 min (act 4) |
+| idle | 18:14 | 35:30 | 29:58 | 37:02 | 34:11 | 2:34:55 | 3.6 min (act 3) |
 
 Each act includes the 40 second sleep that ends it. The careful bot never reads, looks round or hesitates, so a person takes longer.
 
