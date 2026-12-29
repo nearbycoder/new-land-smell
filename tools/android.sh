@@ -23,6 +23,7 @@ case "${1:-}" in
     A="${2:?apk}"; [ -f "$A" ] || { echo "no such file: $A"; exit 1; }; bad=0; I=$("$B/aapt2" dump badging "$A" 2>/dev/null)
     echo "$I" | sed -nE "s/^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'.*/package      \1\nversion      \3 (code \2)/p"; echo "$I" | sed -nE "s/^(minSdkVersion|targetSdkVersion|sdkVersion):'([^']*)'.*/\1 \2/p"; echo "ABIs        $(echo "$I" | sed -nE 's/^native-code://p')"
     echo "permissions $(echo "$I" | sed -nE "s/^uses-permission: name='([^']*)'.*/\1/p" | tr '\n' ' ')"; echo "size         $(($(stat -c %s "$A") / 1048576)) MB"
+    echo "$I" | grep -q "uses-permission: name='android.permission.INTERNET'" && { echo "PROBLEM: asks for the internet, and this game never goes there"; bad=1; }
     "$B/aapt2" dump xmltree --file AndroidManifest.xml "$A" | grep -q "debuggable.*=true" && { echo "PROBLEM: debuggable"; bad=1; }
     S=$("$B/apksigner" verify --verbose --print-certs "$A" 2>&1) || { echo "$S" | tail -5; echo "PROBLEM: the signature does not verify"; exit 1; }
     echo "$S" | grep -E "^Verified using v[234] |certificate DN" || true; echo "$S" | grep -q "v2 scheme (APK Signature Scheme v2): true" || { echo "PROBLEM: no v2 signature"; bad=1; }; echo "$S" | grep -q "CN=Android Debug" && { echo "PROBLEM: signed with the debug key"; bad=1; }

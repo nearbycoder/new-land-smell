@@ -95,7 +95,13 @@ namespace NLS
             S("title", 20, 72, 0, false, "base", "melody", "sparkle"), S("act1", 24, 84, 0, true, "base", "rhythm", "melody", "sparkle"), S("act2", 32, 104, 5, true, "base", "rhythm", "melody", "sparkle"), S("act3", 24, 92, -5, true, "base", "rhythm", "melody", "sparkle"),
             S("act4", 24, 88, 0, true, "base", "rhythm", "melody", "sparkle"), S("act5", 20, 60, 0, true, "base", "rhythm", "melody", "sparkle"), S("sleep", 20, 66, 0, false, "base", "melody", "sparkle"), S("credits", 40, 96, 0, false, "all")
         };
-        sealed class Stem { public string name; public ResourceRequest load; public AudioClip clip; public UnityEngine.Networking.UnityWebRequest web; public float again; public AudioSource a, b; public float vol, goal; public int first = -1; /* the pass it joined on */ public bool wanted; }
+        sealed class Stem { public string name; public ResourceRequest load; public AudioClip clip; public float again; public AudioSource a, b; public float vol, goal; public int first = -1; /* the pass it joined on */ public bool wanted;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            public UnityEngine.Networking.UnityWebRequest web; public bool Drop() { if (web == null) return false; web.Dispose(); web = null; if (clip) Destroy(clip); return true; }
+#else
+            public bool Drop() => false;      // no web class outside the browser: naming it is enough for Unity to ask Android for the internet
+#endif
+        }
         sealed class Deck { public Song song; public Stem[] stems = Array.Empty<Stem>(); public double start = -1; public int pass, queued = -1; public float fade; public bool leaving; }
         Deck deck = new(), old = new(); float quiet, songWait;
 
@@ -104,7 +110,7 @@ namespace NLS
             Close(old); old = deck; old.leaving = true; deck = new Deck { song = s, fade = 0 }; songWait = old.song == null ? .1f : 1.6f; if (s == null) return;
             deck.stems = new Stem[s.Stems.Length]; for (int i = 0; i < deck.stems.Length; i++) deck.stems[i] = new Stem { name = s.Stems[i], a = Make("music " + s.Id + " " + s.Stems[i], 0), b = Make("music " + s.Id + " " + s.Stems[i] + " b", 0) };
         }
-        void Close(Deck d) { foreach (var s in d.stems) { if (s.a) { s.a.Stop(); Destroy(s.a.gameObject); } if (s.b) { s.b.Stop(); Destroy(s.b.gameObject); } if (s.web != null) { s.web.Dispose(); s.web = null; if (s.clip) Destroy(s.clip); } else if (s.clip) Resources.UnloadAsset(s.clip); s.clip = null; } d.stems = Array.Empty<Stem>(); d.song = null; }
+        void Close(Deck d) { foreach (var s in d.stems) { if (s.a) { s.a.Stop(); Destroy(s.a.gameObject); } if (s.b) { s.b.Stop(); Destroy(s.b.gameObject); } if (!s.Drop() && s.clip) Resources.UnloadAsset(s.clip); s.clip = null; } d.stems = Array.Empty<Stem>(); d.song = null; }
         static bool Ready(Stem s) => s.clip && s.clip.loadState == AudioDataLoadState.Loaded;
         void Fetch(Stem s, string song)
         {
