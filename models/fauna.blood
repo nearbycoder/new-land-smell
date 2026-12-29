@@ -1,0 +1,420 @@
+/// Everything with a pulse. L is the animal's own left (+X). Walkers and birds stand on y = 0, swimmers and the butterfly have their middle at the origin.
+/// Birds are modelled with open wings: turn wingL about Z by -75 degrees (wingR by +75) to fold them.
+/// The goat uses armL armR for its front legs and legL legR for the back ones, so a walk cycle for people is already a trot.
+namespace bloodshot.nls
+
+// ------------------------------------------------------------------ tools of this bench
+priv fn nil() -> bloodshot.Transform3D { at(0.0, 0.0, 0.0) }
+priv fn ab(x: f32) -> f32 { std.f32.abs(x) }
+priv fn mixv(a: bloodshot.V3, b: bloodshot.V3, t: f32) -> bloodshot.V3 { a.add(b.sub(a).mul(t)) }
+priv fn orb(mut m: bloodshot.Mesh3D, c: bloodshot.V3, r: bloodshot.V3, n: u32) { put(mut m, bloodshot.Mesh3D.icosphere(1.0, n), bloodshot.Transform3D { x: v(r.x, 0.0, 0.0), y: v(0.0, r.y, 0.0), z: v(0.0, 0.0, r.z), origin: c }) }
+/// A pipe with its own thickness at every point.
+priv fn tube(mut m: bloodshot.Mesh3D, pts: [bloodshot.V3], r: [f32], sides: u64, steps: u64) { let k: Vec<bloodshot.Sweep3D> = []; for i in 0..pts.len { k.push(bloodshot.section3d(pts[i], r[i], r[i])) }; m.sweep(k.view_of(), v(1.0, 0.13, 0.07), sides, steps) }
+/// A fish: ovals strung along z. Each knot is (y, z), half width, half height.
+priv fn hull(pts: [bloodshot.V3], w: [f32], h: [f32], sides: u64, steps: u64) -> bloodshot.Mesh3D { let m = mesh(); let k: Vec<bloodshot.Sweep3D> = []; for i in 0..pts.len { k.push(bloodshot.section3d(pts[i], w[i], h[i])) }; m.sweep(k.view_of(), v(1.0, 0.0, 0.0), sides, steps); m }
+/// Turns a closed loose mesh the right way out.
+priv fn outward(m: bloodshot.Mesh3D) -> bloodshot.Mesh3D {
+    let c = v(0.0, 0.0, 0.0); for q in m.positions { c = c.add(q) }; c = c.mul(1.0 / mx(1.0, m.positions.len().to_f32())); let vol = 0.0f32; let i = 0u64
+    while i + 2 < m.indices.len() { let a = m.positions[m.indices[i].to_u64()].sub(c); let b = m.positions[m.indices[i + 1].to_u64()].sub(c); let d = m.positions[m.indices[i + 2].to_u64()].sub(c); vol += a.dot(b.cross(d)); i += 3 }
+    let o = mesh(); i = 0u64
+    while i + 2 < m.indices.len() {
+        let a = m.indices[i].to_u64(); let b = m.indices[i + 1].to_u64(); let d = m.indices[i + 2].to_u64(); i += 3
+        if vol >= 0.0 { smooth3(mut o, m.positions[a], m.positions[b], m.positions[d], m.normals[a], m.normals[b], m.normals[d]) } else { smooth3(mut o, m.positions[a], m.positions[d], m.positions[b], m.normals[a].mul(-1.0), m.normals[d].mul(-1.0), m.normals[b].mul(-1.0)) }
+    }
+    o
+}
+/// A wing or a fin: a lens-shaped blade between a leading and a trailing edge, u from the root to the tip.
+priv fn foil(nu: u64, nw: u64, thick: f32, up: bloodshot.V3, lead: (f32) -> bloodshot.V3, trail: (f32) -> bloodshot.V3) -> bloodshot.Mesh3D {
+    let g: Vec<bloodshot.V3> = []
+    for i in 0..(nu + 1) { let u = i.to_f32() / nu.to_f32(); let a = lead(u); let b = trail(u); let ch = a.sub(b).length(); for j in 0..nw { let f = 6.2831853 * j.to_f32() / nw.to_f32(); let h = mn(thick * (1.0 - 0.6 * u), ch * 0.30); g.push(mixv(a, b, 0.5 - 0.5 * cs(f)).add(up.mul(h * sn(f)))) } }
+    let o = mesh(); for i in 0..nu { for j in 0..nw { let k = (j + 1) % nw; let a = g[i * nw + j]; let b = g[(i + 1) * nw + j]; let c = g[(i + 1) * nw + k]; let d = g[i * nw + k]; flat3(mut o, a, b, c); flat3(mut o, a, c, d) } }
+    for j in 1..(nw - 1) { flat3(mut o, g[0], g[j], g[j + 1]); flat3(mut o, g[nu * nw], g[nu * nw + j + 1], g[nu * nw + j]) }
+    outward(o.creased_normals(64.0))
+}
+/// A flat piece lying down: outline in x and z.
+priv fn deck(pts: [bloodshot.Point2], y: f32, thick: f32, bevel: f32) -> bloodshot.Mesh3D { let s = bloodshot.Mesh3D.extrude_polygon(pts, [], bloodshot.ExtrudeOptions { depth: thick, bevel, bevel_segments: 1u32, centered: true }); let o = mesh(); put(mut o, s, turn(v(1.0, 0.0, 0.0), 90.0, v(0.0, y, 0.0))); o }
+/// An eye: pupil, iris, white and one bright window in it.
+priv fn eye(mut m: Model, node: str, c0: bloodshot.V3, out: bloodshot.V3, r: f32, pupil: f32, iris: f32, col: u32, white: u32) {
+    let d = out.unit(); let c = c0.sub(d.mul(r * 0.16)); let a = v(0.0, 1.0, 0.0).cross(d).unit(); let b = d.cross(a); let o = mesh(); let t: [f32; 7] = [0.0, pupil, pupil + 0.05, iris, iris + 0.05, 1.62, 2.4]; let n = 12u64
+    for i in 0..6 { for j in 0..n {
+        let f0 = 6.2831853 * j.to_f32() / n.to_f32(); let f1 = 6.2831853 * (j + 1).to_f32() / n.to_f32(); let q: Vec<bloodshot.V3> = []
+        for (tt, f) in [(t[i], f0), (t[i + 1], f0), (t[i + 1], f1), (t[i], f1)] { q.push(d.mul(cs(tt)).add(a.mul(cs(f)).add(b.mul(sn(f))).mul(sn(tt)))) }
+        let w: Vec<bloodshot.V3> = []; for k in 0..4 { w.push(c.add(q[k].mul(r))) }
+        smooth3(mut o, w[0], w[1], w[2], q[0], q[1], q[2]); if i > 0 { smooth3(mut o, w[0], w[2], w[3], q[0], q[2], q[3]) }
+    } }
+    m.dyed(node, "eye", move o, |q, n| { let e = std.f32.acos(mx(-1.0, mn(1.0, n.dot(d)))); if e < pupil + 0.02 { ink(0x0C0806, 1.0) } else if e < iris + 0.02 { ink(col, 1.0) } else { ink(white, 1.0) } })
+    let h = mesh(); let hd = d.add(v(0.26, 0.42, 0.0)).unit(); orb(mut h, c.add(hd.mul(r * 0.82)), v(r * 0.27, r * 0.27, r * 0.27), 0u32); let h2 = d.add(v(-0.34, -0.30, 0.0)).unit(); orb(mut h, c.add(h2.mul(r * 0.90)), v(r * 0.13, r * 0.13, r * 0.13), 0u32); m.dyed(node, "eye", move h, |q, n| ink(0xFFFFFF, 1.0))
+}
+/// An upper lid: half a ball that ends `open` radians above the middle of the eye.
+priv fn lid(mut m: Model, node: str, mat: str, c0: bloodshot.V3, out: bloodshot.V3, r: f32, open: f32, tilt: f32, col: u32) {
+    let d = out.unit(); let c = c0.sub(d.mul(r * 0.16)); let sd = v(0.0, 1.0, 0.0).cross(d).unit(); let up = d.cross(sd); let e = up.mul(cs(open)).sub(d.mul(sn(open))).add(sd.mul(tilt)).unit(); let a = e.cross(d).unit(); let b = e.cross(a); let o = mesh(); let t: [f32; 6] = [0.0, 0.5, 1.0, 1.35, 1.57, 1.57]; let k: [f32; 6] = [1.17, 1.17, 1.17, 1.17, 1.12, 0.95]; let n = 10u64
+    for i in 0..5 { for j in 0..n { let q: Vec<bloodshot.V3> = []; for (h, l) in [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)] { let f = 6.2831853 * l.to_f32() / n.to_f32(); q.push(c.add(e.mul(cs(t[h])).add(a.mul(cs(f)).add(b.mul(sn(f))).mul(sn(t[h]))).mul(r * k[h]))) }; flat3(mut o, q[0], q[1], q[2]); flat3(mut o, q[0], q[2], q[3]) } }
+    m.dyed(node, mat, outward(o.creased_normals(50.0)), |q, n| ink(col, 0.85 + 0.15 * n.y))
+}
+priv fn mix_ink(a: u32, b: u32, t: f32, k: f32) -> u32 {
+    let u = mx(0.0, mn(1.0, t)); let o = 0u32; for s in [0u32, 8u32, 16u32] { let x = ((a >> s) & 255u32).to_f32(); let y = ((b >> s) & 255u32).to_f32(); o = o | ((x + (y - x) * u).to_u32() << s) }; ink(o, k)
+}
+/// The whole animal, bigger or smaller about its feet.
+priv fn rescaled(mut m: Model, k: f32) { for i in 0..m.parts.len() { for j in 0..m.parts[i].mesh.positions.len() { m.parts[i].mesh.positions[j] = m.parts[i].mesh.positions[j].mul(k) } } }
+priv fn mir(q: bloodshot.V3, s: f32) -> bloodshot.V3 { v(q.x * s, q.y, q.z) }
+priv fn two(q: bloodshot.V3) -> bloodshot.V3 { v(ab(q.x), q.y, q.z) }
+
+// ------------------------------------------------------------------ the clay
+@derive(Copy)
+pub enum Kin { GullBody, GullHead, Shell, TurtleHead, CrabBody, CrabArm, GoatBody, GoatHead, Hen, HenHead, SealBody, SealHead, Parrot, ParrotHead, Angler, AnglerJaw, VentBody, VentArm }
+@derive(Copy)
+pub struct Beast { pub k: Kin }
+/// How deep inside a plate of the shell: 0 on the seam between two.
+priv fn scute(q: bloodshot.V3) -> f32 {
+    let a = 9.0f32; let b = 9.0f32; let x = ab(q.x)
+    for (cx, cz) in [(0.0f32, -0.33f32), (0.0, -0.165), (0.0, 0.0), (0.0, 0.165), (0.0, 0.33), (0.235, -0.255), (0.25, -0.085), (0.25, 0.085), (0.235, 0.255)] { let d = v((x - cx) * 0.92, 0.0, q.z - cz).length(); if d < a { b = a; a = d } else if d < b { b = d } }
+    b - a
+}
+impl bloodshot.SdfField for Beast {
+    fn dist(f: Beast, q: bloodshot.V3) -> f32 {
+        let m = two(q)
+        match f.k {
+            .GullBody => { let d = ell(q, v(0.0, 0.25, -0.01), v(0.098, 0.096, 0.180)); d = un(d, cap(q, v(0.0, 0.265, -0.13), v(0.0, 0.290, -0.26), 0.050, 0.014), 0.06); d = un(d, cap(q, v(0.0, 0.27, 0.09), v(0.0, 0.33, 0.13), 0.072, 0.058), 0.05); un(d, ell(m, v(0.036, 0.185, 0.0), v(0.034, 0.045, 0.045)), 0.03) },
+            .GullHead => { let d = ell(q, v(0.0, 0.392, 0.160), v(0.078, 0.074, 0.084)); d = un(d, ell(m, v(0.030, 0.372, 0.205), v(0.040, 0.034, 0.036)), 0.03); un(d, cap(q, v(0.0, 0.36, 0.145), v(0.0, 0.28, 0.105), 0.056, 0.062), 0.04) },
+            .Shell => {
+                let d = ell(q, v(0.0, 0.13, 0.0), v(0.345, 0.275, 0.425)); let g = scute(q); d = d + 0.016 * ramp(0.050, 0.0, g) * ramp(0.16, 0.20, q.y) - 0.012 * ramp(0.05, 0.16, g)
+                let rim = ell(q, v(0.0, 0.135, 0.0), v(0.405, 0.052, 0.485)); rim = rim + 0.004 * ramp(0.55, 1.0, ab(sn(std.f32.atan2(q.x, q.z) * 9.0))); un(d, rim, 0.030)
+            },
+            .TurtleHead => {
+                let d = ell(q, v(0.0, 0.262, 0.600), v(0.092, 0.086, 0.108)); d = un(d, ell(q, v(0.0, 0.235, 0.660), v(0.062, 0.048, 0.060)), 0.03); d = un(d, cap(q, v(0.0, 0.17, 0.33), v(0.0, 0.235, 0.54), 0.085, 0.064), 0.05)
+                let line = ab(q.y - 0.226 - 0.9 * m.x * m.x * 4.0); d + 0.007 * ramp(0.010, 0.0, line) * ramp(0.60, 0.64, q.z)
+            },
+            .CrabBody => {
+                let d = ell(q, v(0.0, 0.135, 0.0), v(0.160, 0.088, 0.125)); d = un(d, ell(q, v(0.0, 0.150, 0.015), v(0.182, 0.040, 0.118)), 0.03); d = un(d, ell(m, v(0.060, 0.195, -0.01), v(0.055, 0.030, 0.055)), 0.03); d = cut(d, 0.065 - q.y, 0.02)
+                for (x, z) in [(0.182f32, 0.000f32), (0.172, 0.045), (0.150, 0.082)] { d = un(d, cap(m, v(x * 0.9, 0.152, z * 0.9), v(x * 1.09, 0.158, z * 1.12), 0.015, 0.004), 0.012) }; d
+            },
+            .CrabArm => {
+                let d = cap(q, v(0.120, 0.120, 0.080), v(0.215, 0.110, 0.135), 0.030, 0.027); d = un(d, cap(q, v(0.215, 0.110, 0.135), v(0.220, 0.140, 0.190), 0.026, 0.030), 0.012); d = un(d, ell(q, v(0.215, 0.180, 0.235), v(0.062, 0.058, 0.066)), 0.018)
+                let a = curl(q, [v(0.240, 0.200, 0.255), v(0.262, 0.250, 0.290), v(0.240, 0.300, 0.315), v(0.200, 0.325, 0.325)], [0.046, 0.040, 0.026, 0.007], 10u64); let b = curl(q, [v(0.185, 0.200, 0.255), v(0.162, 0.235, 0.285), v(0.165, 0.275, 0.310), v(0.185, 0.300, 0.320)], [0.034, 0.028, 0.018, 0.005], 10u64); mn(un(d, a, 0.012), un(d, b, 0.008))
+            },
+            .GoatBody => {
+                let d = ell(q, v(0.0, 0.365, -0.03), v(0.128, 0.128, 0.215)); d = un(d, ell(q, v(0.0, 0.375, 0.115), v(0.108, 0.125, 0.105)), 0.05); d = un(d, ell(q, v(0.0, 0.305, -0.01), v(0.100, 0.085, 0.165)), 0.04); d = un(d, ell(m, v(0.065, 0.335, -0.135), v(0.070, 0.090, 0.085)), 0.03)
+                d + 0.007 * sn(q.y * 60.0 + 4.0 * sn(q.z * 22.0) + 3.0 * sn(q.x * 25.0)) * ramp(0.38, 0.27, q.y)
+            },
+            .GoatHead => {
+                let d = cap(q, v(0.0, 0.40, 0.13), v(0.0, 0.555, 0.235), 0.082, 0.056); d = un(d, ell(q, v(0.0, 0.592, 0.268), v(0.068, 0.066, 0.082)), 0.03); d = un(d, cap(q, v(0.0, 0.580, 0.300), v(0.0, 0.536, 0.392), 0.054, 0.040), 0.025); d = un(d, ell(m, v(0.016, 0.530, 0.405), v(0.028, 0.024, 0.026)), 0.014)
+                d = d + 0.005 * ramp(0.006, 0.0, ab(q.y - 0.520 - 1.6 * m.x)) * ramp(0.37, 0.40, q.z); cut(d, -(m.sub(v(0.017, 0.545, 0.434)).length() - 0.006), 0.004)
+            },
+            .Hen => {
+                let d = ell(q, v(0.0, 0.200, -0.005), v(0.108, 0.104, 0.138)); d = un(d, cap(q, v(0.0, 0.225, -0.08), v(0.0, 0.305, -0.160), 0.060, 0.022), 0.05); d = un(d, cap(q, v(0.0, 0.24, 0.07), v(0.0, 0.31, 0.092), 0.066, 0.046), 0.05); un(d, ell(m, v(0.042, 0.115, 0.0), v(0.036, 0.040, 0.040)), 0.02)
+            },
+            .HenHead => un(ell(q, v(0.0, 0.365, 0.098), v(0.050, 0.052, 0.054)), cap(q, v(0.0, 0.34, 0.094), v(0.0, 0.275, 0.082), 0.044, 0.058), 0.03),
+            .SealBody => { let d = curl(q, [v(0.0, 0.115, -0.56), v(0.0, 0.150, -0.34), v(0.0, 0.190, -0.06), v(0.0, 0.245, 0.20), v(0.0, 0.370, 0.34), v(0.0, 0.460, 0.385)], [0.050, 0.125, 0.195, 0.190, 0.135, 0.110], 16u64); d = un(d, ell(q, v(0.0, 0.13, 0.05), v(0.225, 0.13, 0.34)), 0.05); cut(d, 0.004 - q.y, 0.03) },
+            .SealHead => {
+                let d = ell(q, v(0.0, 0.530, 0.420), v(0.128, 0.114, 0.130)); d = un(d, ell(m, v(0.036, 0.490, 0.535), v(0.050, 0.042, 0.044)), 0.012); d = un(d, ell(q, v(0.0, 0.455, 0.505), v(0.045, 0.030, 0.045)), 0.012); d = un(d, cap(q, v(0.0, 0.48, 0.39), v(0.0, 0.40, 0.355), 0.105, 0.115), 0.04); un(d, ell(m, v(0.055, 0.590, 0.495), v(0.040, 0.020, 0.030)), 0.02)
+            },
+            .Parrot => { let d = ell(q, v(0.0, 0.225, 0.0), v(0.086, 0.120, 0.090)); d = un(d, cap(q, v(0.0, 0.17, -0.03), v(0.0, 0.090, -0.105), 0.062, 0.026), 0.05); d = un(d, cap(q, v(0.0, 0.29, 0.015), v(0.0, 0.34, 0.03), 0.070, 0.060), 0.04); un(d, ell(m, v(0.036, 0.120, 0.015), v(0.032, 0.040, 0.036)), 0.02) },
+            .ParrotHead => un(ell(q, v(0.0, 0.392, 0.040), v(0.074, 0.074, 0.082)), cap(q, v(0.0, 0.36, 0.03), v(0.0, 0.31, 0.02), 0.060, 0.066), 0.03),
+            .Angler => {
+                let d = ell(q, v(0.0, 0.03, -0.06), v(0.250, 0.250, 0.300)); d = un(d, cap(q, v(0.0, 0.03, -0.24), v(0.0, 0.05, -0.46), 0.140, 0.048), 0.09); d = un(d, ell(m, v(0.135, 0.145, 0.130), v(0.085, 0.075, 0.085)), 0.04)
+                let w = ell(q, v(0.0, -0.085, 0.230), v(0.225, 0.115, 0.300)); d = cut(d, -w, 0.022); d - 0.006 * mx(0.0, fuzz(q, 26.0))
+            },
+            .AnglerJaw => { let d = ell(q, v(0.0, -0.085, 0.030), v(0.250, 0.165, 0.310)); let i = ell(q, v(0.0, -0.030, 0.050), v(0.200, 0.150, 0.255)); d = cut(d, -i, 0.018); d = cut(d, q.y + 0.085 - 0.10 * ramp(0.15, 0.34, q.z), 0.016); d - 0.005 * mx(0.0, fuzz(q, 26.0)) * ramp(-0.10, -0.14, q.y) },
+            .VentBody => { let d = ell(q, v(0.0, 0.130, -0.02), v(0.115, 0.072, 0.150)); d = un(d, ell(q, v(0.0, 0.140, 0.085), v(0.080, 0.055, 0.070)), 0.03); d = un(d, cap(q, v(0.0, 0.150, 0.12), v(0.0, 0.158, 0.190), 0.026, 0.006), 0.025); d = d + 0.006 * ramp(0.010, 0.0, ab(q.z - 0.020 + 0.6 * m.x)) + 0.006 * ramp(0.010, 0.0, ab(q.z + 0.070 + 0.3 * m.x)); cut(d, 0.070 - q.y, 0.02) },
+            .VentArm => {
+                let d = cap(q, v(0.080, 0.130, 0.070), v(0.200, 0.165, 0.150), 0.026, 0.024); d = un(d, cap(q, v(0.200, 0.165, 0.150), v(0.215, 0.150, 0.290), 0.027, 0.034), 0.012); d = un(d, ell(q, v(0.205, 0.150, 0.345), v(0.044, 0.040, 0.066)), 0.016)
+                let a = curl(q, [v(0.225, 0.152, 0.380), v(0.238, 0.155, 0.430), v(0.222, 0.155, 0.480), v(0.200, 0.155, 0.500)], [0.026, 0.021, 0.014, 0.005], 8u64); let b = curl(q, [v(0.182, 0.150, 0.380), v(0.168, 0.150, 0.420), v(0.176, 0.150, 0.468), v(0.190, 0.152, 0.490)], [0.022, 0.018, 0.012, 0.004], 8u64); mn(un(d, a, 0.01), un(d, b, 0.006))
+            },
+        }
+    }
+}
+priv fn clay(k: Kin, lo: bloodshot.V3, hi: bloodshot.V3, step: f32, keep: u64) -> bloodshot.Mesh3D { carve(Beast { k }, lo, hi, step, keep) }
+priv const L: str = "L"
+priv fn side(base: str, s: f32) -> str { if s > 0.0 { "${base}L" } else { "${base}R" } }
+
+// ------------------------------------------------------------------ the air
+/// Gull, 0.9 across, standing with open wings, unimpressed.
+// pivot head 0 0.30 0.11 / wingL 0.07 0.29 0 / wingR -0.07 0.29 0 / legL 0.036 0.17 0 / legR -0.036 0.17 0 / tail 0 0.275 -0.16
+pub fn gull() -> Model {
+    let m = Model { name: "gull" }
+    m.dyed("root", "feather", clay(.GullBody, v(-0.16, 0.10, -0.32), v(0.16, 0.44, 0.26), 0.012, 560u64), |q, n| if n.y > 0.35 && q.z < 0.06 { mix_ink(0xF4F1EA, 0x9FB0BC, ramp(0.35, 0.75, n.y), 1.0) } else { mix_ink(0xD9CFC2, 0xFBF9F4, ramp(0.14, 0.26, q.y) + 0.12 * fuzz(q, 30.0), 1.0) })
+    m.dyed("head", "feather", clay(.GullHead, v(-0.12, 0.18, 0.02), v(0.12, 0.50, 0.28), 0.010, 480u64), |q, n| mix_ink(0xE9E1D6, 0xFFFDF8, ramp(0.30, 0.40, q.y) + 0.1 * fuzz(q, 40.0), 1.0))
+    let b = mesh(); tube(mut b, [v(0.0, 0.384, 0.225), v(0.0, 0.384, 0.275), v(0.0, 0.374, 0.318), v(0.0, 0.350, 0.332)], [0.030, 0.024, 0.018, 0.005], 8u64, 2u64); m.dyed("head", "shell", move b, |q, n| if q.z > 0.290 && q.y < 0.368 { ink(0xD8402A, 1.0) } else { mix_ink(0xF0A020, 0xFFD04A, ramp(0.36, 0.41, q.y), 1.0) })
+    let j = mesh(); tube(mut j, [v(0.0, 0.362, 0.222), v(0.0, 0.358, 0.268), v(0.0, 0.352, 0.302)], [0.021, 0.015, 0.004], 7u64, 1u64); m.dyed("head", "shell", move j, |q, n| ink(0xE28A18, 1.0))
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.050 * s, 0.415, 0.203); let o = v(0.72 * s, 0.10, 0.70); eye(mut m, "head", c, o, 0.0205, 0.62, 1.00, 0xF2C230, 0xFFF8EA); lid(mut m, "head", "feather", c, o, 0.0205, 0.42, -0.22 * s, 0xDCE2E4)
+        let w = foil(13u64, 10u64, 0.016, v(0.0, 1.0, 0.0), |u| v(s * (0.05 + 0.405 * u), 0.288 + 0.070 * sn(2.4 * u), 0.075 + 0.060 * sn(3.1 * mn(1.0, u * 1.35)) - 0.165 * u * u), |u| v(s * (0.05 + 0.405 * u - 0.02 * u * u), 0.286 + 0.068 * sn(2.4 * u), (-0.105 - 0.016 * ab(sn(u * 20.4)) - 0.02 * sn(3.1 * u)) * (1.0 - u * u * u * u) - 0.092 * u * u * u * u))
+        m.dyed(side("wing", s), "feather", move w, |q, n| { let x = ab(q.x); if x > 0.345 { if x > 0.40 && x < 0.43 && n.y > 0.0 { ink(0xF4F1EA, 1.0) } else { ink(0x23262C, 1.0) } } else if n.y < 0.0 { mix_ink(0xE6E2DA, 0xFAF7F0, ramp(-0.12, 0.05, q.z), 1.0) } else if q.z < -0.075 { ink(0xF8F5EE, 1.0) } else { mix_ink(0x8296A6, 0xB4C2CC, ramp(-0.06, 0.09, q.z) + 0.2 * fuzz(q, 30.0), 1.0) } })
+        let l = mesh(); tube(mut l, [v(0.036 * s, 0.18, 0.0), v(0.038 * s, 0.095, -0.008), v(0.038 * s, 0.012, 0.0)], [0.013, 0.0095, 0.0095], 6u64, 1u64); put(mut l, deck([pt(-0.010, -0.022), pt(0.010, -0.022), pt(0.034, 0.052), pt(0.016, 0.046), pt(0.0, 0.064), pt(-0.016, 0.046), pt(-0.034, 0.052)], 0.007, 0.012, 0.003), at(0.038 * s, 0.0, 0.0)); m.dyed(side("leg", s), "skin", move l, |q, n| mix_ink(0xE07A3A, 0xF6AC50, ramp(0.0, 0.10, q.y), 1.0))
+    }
+    let t = foil(10u64, 6u64, 0.018, v(0.0, 1.0, 0.0), |u| v(0.034 * (u * 2.0 - 1.0), 0.272, -0.120), |u| v(0.100 * (u * 2.0 - 1.0), 0.292, -0.372 + 0.030 * (u * 2.0 - 1.0) * (u * 2.0 - 1.0) + 0.010 * ab(sn(u * 15.7)))); m.dyed("tail", "feather", move t, |q, n| mix_ink(0xFBF9F4, 0xD6DADC, ramp(-0.25, -0.35, q.z), 1.0)); m
+}
+/// Parrot, a scarlet one. 0.45 tall and a tail as long again.
+// pivot head 0 0.33 0.02 / wingL 0.06 0.30 0 / wingR -0.06 0.30 0 / tail 0 0.10 -0.09
+pub fn parrot() -> Model {
+    let m = Model { name: "parrot" }
+    m.dyed("root", "feather", clay(.Parrot, v(-0.14, 0.04, -0.18), v(0.14, 0.42, 0.14), 0.012, 480u64), |q, n| if n.z < -0.2 && q.y < 0.17 { ink(0x2A7AD0, 1.0) } else { mix_ink(0xA81420, 0xF0402A, ramp(0.10, 0.30, q.y) + 0.25 * fuzz(q, 34.0), 1.0) })
+    m.dyed("head", "feather", clay(.ParrotHead, v(-0.12, 0.22, -0.08), v(0.12, 0.50, 0.16), 0.010, 460u64), |q, n| { let d = v(ab(q.x) - 0.058, q.y - 0.385, q.z - 0.075).length(); if d < 0.046 { ink(0xFFF4E4, 1.0) } else { mix_ink(0xC81C22, 0xFF5232, ramp(0.33, 0.45, q.y), 1.0) } })
+    let b = mesh(); tube(mut b, [v(0.0, 0.405, 0.095), v(0.0, 0.412, 0.142), v(0.0, 0.385, 0.176), v(0.0, 0.335, 0.166)], [0.040, 0.036, 0.024, 0.004], 9u64, 3u64); m.dyed("head", "shell", move b, |q, n| mix_ink(0x2C2420, 0xFBEBCB, ramp(0.350, 0.372, q.y), 1.0)); let j = mesh(); tube(mut j, [v(0.0, 0.358, 0.095), v(0.0, 0.342, 0.128), v(0.0, 0.350, 0.146)], [0.030, 0.022, 0.007], 8u64, 1u64); m.dyed("head", "shell", move j, |q, n| ink(0x2E2622, 1.0))
+    for s in [1.0f32, -1.0f32] {
+        eye(mut m, "head", v(0.058 * s, 0.405, 0.080), v(0.85 * s, 0.08, 0.50), 0.0195, 0.58, 0.98, 0xF6D24A, 0xFFF8EA)
+        let w = foil(14u64, 10u64, 0.015, v(0.0, 0.9, -0.3), |u| v(s * (0.045 + 0.37 * u), 0.300 + 0.115 * sn(2.0 * u), 0.045 + 0.05 * sn(3.1 * mn(1.0, u * 1.3)) - 0.13 * u * u), |u| v(s * (0.045 + 0.35 * u), 0.270 + 0.110 * sn(2.0 * u), (-0.115 - 0.026 * ab(sn(u * 22.0)) - 0.04 * sn(3.1 * u)) * (1.0 - u * u * u * u * u) - 0.085 * u * u * u * u * u))
+        m.dyed(side("wing", s), "feather", move w, |q, n| { let k = q.z + 0.13 * (ab(q.x) - 0.05); if k > 0.045 { mix_ink(0xD8202A, 0xF4482C, fuzz(q, 40.0), 1.0) } else if k > 0.000 { ink(0xFFC422, 1.0) } else if k > -0.060 { mix_ink(0x2F9A54, 0x2A84D8, ramp(0.0, -0.05, k), 1.0) } else { mix_ink(0x2466C8, 0x16358C, ramp(-0.06, -0.13, k), 1.0) } })
+        let l = mesh(); tube(mut l, [v(0.036 * s, 0.12, 0.015), v(0.038 * s, 0.014, 0.012)], [0.015, 0.011], 6u64, 1u64); for (dx, dz) in [(-0.018f32, 0.050f32), (0.018, 0.050), (0.0, -0.036)] { tube(mut l, [v(0.038 * s, 0.012, 0.012), v(0.038 * s + dx * 0.6, 0.014, 0.012 + dz * 0.6), v(0.038 * s + dx, 0.004, 0.012 + dz)], [0.010, 0.010, 0.004], 5u64, 1u64) }; m.dyed("root", "skin", move l, |q, n| ink(0x5A5048, 0.9))
+    }
+    for i in 0..5 { let k = i.to_f32() - 2.0; let len = 0.36 - 0.055 * ab(k); let t = foil(7u64, 6u64, 0.008, v(0.0, 0.8, -0.5), |u| v(k * (0.012 + 0.020 * u) + 0.016 * sn(3.14 * mn(1.0, u * 0.92 + 0.08)), 0.112 - 0.10 * u + 0.004 * ab(k) + 0.03 * u * u, -0.085 - len * u), |u| v(k * (0.012 + 0.020 * u) - 0.016 * sn(3.14 * mn(1.0, u * 0.92 + 0.08)), 0.112 - 0.10 * u + 0.03 * u * u, -0.085 - len * u)); m.dyed("tail", "feather", move t, |q, n| if ab(k) > 1.5 { mix_ink(0xFFC422, 0x2A84D8, ramp(-0.10, -0.26, q.z), 1.0) } else { mix_ink(0xE8302A, 0x2466C8, ramp(-0.26, -0.42, q.z), 1.0) }) }
+    m
+}
+/// Butterfly, 0.36 across. Orange windows in black lead.
+// pivot wingL 0.012 0 0 / wingR -0.012 0 0
+pub fn butterfly() -> Model {
+    let m = Model { name: "butterfly" }; let b = mesh(); tube(mut b, [v(0.0, 0.010, 0.085), v(0.0, 0.014, 0.060), v(0.0, 0.008, 0.045), v(0.0, 0.010, 0.020), v(0.0, 0.004, -0.010), v(0.0, -0.002, -0.050), v(0.0, -0.010, -0.105)], [0.008, 0.020, 0.012, 0.021, 0.015, 0.014, 0.003], 9u64, 2u64); m.dyed("root", "hair", move b, |q, n| if q.z < 0.0 && sn(q.z * 190.0) > 0.2 { ink(0xE8B040, 1.0) } else { mix_ink(0x2A1C18, 0x5A3A28, ramp(-0.2, 0.9, n.y), 1.0) })
+    let a = mesh(); for s in [1.0f32, -1.0f32] { tube(mut a, [v(0.006 * s, 0.024, 0.075), v(0.022 * s, 0.052, 0.112), v(0.046 * s, 0.066, 0.138)], [0.0026, 0.0020, 0.0018], 4u64, 2u64); orb(mut a, v(0.048 * s, 0.067, 0.140), v(0.0058, 0.0058, 0.0058), 1u32) }; m.dyed("root", "hair", move a, |q, n| ink(0x2A1C18, 1.0))
+    for s in [1.0f32, -1.0f32] {
+        eye(mut m, "root", v(0.013 * s, 0.020, 0.070), v(0.75 * s, 0.2, 0.7), 0.0095, 1.0, 1.3, 0x3A2030, 0x5A3448); let up = v(-0.25 * s, 1.0, 0.0).unit()
+        let f = foil(12u64, 12u64, 0.0035, up, |u| v(s * (0.010 + 0.170 * u), 0.012 + 0.046 * u, 0.034 + 0.105 * sn(1.75 * u)), |u| v(s * (0.010 + 0.170 * u - 0.012 * sn(3.14 * u)), 0.012 + 0.043 * u, 0.004 - 0.022 * sn(2.6 * u) + 0.004 * sn(u * 31.0) + 0.102 * u * u * u * u))
+        m.dyed(side("wing", s), "petal", move f, |q, n| { let x = ab(q.x); let top = 0.034 + 0.105 * sn(1.75 * (x - 0.01) / 0.17); let rim = mn(0.182 - x, mn(top - q.z, q.z + 0.018)); let vein = ab(sn(std.f32.atan2(q.z - 0.015, x) * 7.0)); if rim < 0.020 { if ab(sn(x * 95.0 + q.z * 95.0)) > 0.86 { ink(0xFFF2DC, 1.0) } else { ink(0x1E1418, 1.0) } } else if vein < 0.12 && x > 0.04 { ink(0x5A240C, 1.0) } else { mix_ink(0xFF6A1A, 0xFFC03A, ramp(0.03, 0.13, x), 1.0) } })
+        let h = foil(10u64, 12u64, 0.0030, up, |u| v(s * (0.008 + 0.125 * u), 0.006 + 0.030 * u, 0.012 - 0.030 * u * u), |u| v(s * (0.008 + 0.118 * u - 0.020 * u * u), 0.004 + 0.026 * u, -0.030 - 0.085 * sn(2.3 * u) + 0.004 * sn(u * 28.0) + 0.045 * u * u * u))
+        m.dyed(side("wing", s), "petal", move h, |q, n| { let r = v(ab(q.x) - 0.010, 0.0, q.z - 0.005).length(); let e = v(ab(q.x) - 0.072, 0.0, q.z + 0.050).length(); if e < 0.011 { ink(0x4AB8F0, 1.0) } else if e < 0.019 || r > 0.108 { ink(0x1E1418, 1.0) } else { mix_ink(0xFF7A20, 0xFFD25A, ramp(0.03, 0.10, r), 1.0) } })
+    }
+    m
+}
+
+// ------------------------------------------------------------------ the shore
+/// Green turtle, 1.1 long.
+// pivot head 0 0.155 0.31 / finL 0.23 0.12 0.23 / finR -0.23 0.12 0.23 / legL 0.19 0.10 -0.275 / legR -0.19 0.10 -0.275 / tail 0 0.10 -0.38
+pub fn turtle() -> Model {
+    let m = Model { name: "turtle" }
+    m.dyed("root", "shell", clay(.Shell, v(-0.46, 0.04, -0.54), v(0.46, 0.46, 0.54), 0.017, 1150u64), |q, n| { let g = scute(q); if q.y < 0.125 { mix_ink(0xE8CE92, 0xC79A58, ramp(-0.9, 0.0, n.y), 1.0) } else if q.y < 0.175 { mix_ink(0xB07A3A, 0xDFA858, 0.5 + 0.5 * sn(std.f32.atan2(q.x, q.z) * 18.0), 1.0) } else { let k = ramp(0.0, 0.085, g); { let core = ramp(0.06, 0.15, g); if k < 0.9 { mix_ink(0x3A2C12, 0x6E7A30, k, 1.0) } else { mix_ink(0x76842F, 0xC9A04A, core * (0.65 + 0.5 * fuzz(q, 8.0)), 1.0) } } } })
+    m.dyed("head", "skin", clay(.TurtleHead, v(-0.13, 0.05, 0.22), v(0.13, 0.38, 0.75), 0.013, 520u64), |q, n| { let f = fuzz(q, 44.0); if n.y < -0.35 || q.y < 0.205 { mix_ink(0xE6DCA0, 0xB6BC78, ramp(-0.8, 0.2, n.y), 1.0) } else if ab(q.y - 0.226 - 3.6 * q.x * q.x) < 0.010 && q.z > 0.62 { ink(0x2C3418, 1.0) } else { mix_ink(0xA4B45A, 0x63803A, ramp(0.24, 0.35, q.y) + 0.25 * f, 1.0) } })
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.066 * s, 0.288, 0.642); let o = v(0.80 * s, 0.10, 0.62); eye(mut m, "head", c, o, 0.0350, 0.78, 1.08, 0x8A5A20, 0xFBF6E0); lid(mut m, "head", "skin", c, o, 0.0350, 0.66, 0.18 * s, 0x5E7A36)
+        
+        let f = foil(12u64, 10u64, 0.040, v(0.25 * s, 1.0, 0.0).unit(), |u| v(s * (0.22 + 0.42 * u), 0.150 - 0.105 * u + 0.03 * sn(3.14 * u), 0.345 + 0.13 * sn(2.3 * u) - 0.30 * u * u), |u| v(s * (0.20 + 0.42 * u - 0.05 * sn(3.14 * u)), 0.145 - 0.105 * u + 0.03 * sn(3.14 * u), 0.170 + 0.035 * sn(2.6 * u) - 0.092 * u * u * u)); m.dyed(side("fin", s), "skin", move f, |q, n| turtle_scale(q, n))
+        let h = foil(8u64, 8u64, 0.030, v(0.2 * s, 1.0, 0.0).unit(), |u| v(s * (0.17 + 0.17 * u), 0.120 - 0.085 * u, -0.265 - 0.15 * u * u - 0.02 * u), |u| v(s * (0.14 + 0.17 * u - 0.03 * u * u), 0.118 - 0.085 * u, -0.395 - 0.075 * sn(2.2 * u) + 0.02 * u * u)); m.dyed(side("leg", s), "skin", move h, |q, n| turtle_scale(q, n))
+    }
+    let t = mesh(); tube(mut t, [v(0.0, 0.120, -0.40), v(0.0, 0.095, -0.50), v(0.0, 0.060, -0.575)], [0.042, 0.028, 0.006], 7u64, 2u64); m.dyed("tail", "skin", move t, |q, n| mix_ink(0xC8CC84, 0x6E8238, ramp(-0.3, 0.5, n.y), 1.0)); rescaled(mut m, 0.86); m
+}
+priv fn legs(mut m: Model, mat: str, reach: f32, high: f32, thick: f32, dark: u32, pale: u32) {
+    for s in [1.0f32, -1.0f32] { let l = mesh(); for i in 0..4 { let k = i.to_f32() - 1.5; let z = -0.020 - 0.042 * k; let zz = -0.030 - 0.098 * k; let r = reach * (1.0 - 0.10 * ab(k)); tube(mut l, [v(0.095 * s, 0.105, z), v(s * (0.10 + 0.55 * r), high, z + (zz - z) * 0.55), v(s * (0.10 + 0.90 * r), high * 0.48, z + (zz - z) * 0.9), v(s * (0.10 + r), 0.0, zz)], [thick, thick * 0.90, thick * 0.62, thick * 0.16], 6u64, 2u64) }; m.dyed(side("leg", s), mat, move l, |q, n| mix_ink(dark, pale, ramp(high * 0.9, 0.01, q.y) + 0.2 * fuzz(q, 60.0), 1.0)) }
+}
+/// Beach crab, 0.6 across, one claw bigger than it needs.
+// pivot armL 0.12 0.12 0.08 / armR -0.12 0.12 0.08 / legL 0.10 0.11 -0.02 / legR -0.10 0.11 -0.02
+priv fn turtle_scale(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let x = ab(q.x); if n.y < -0.2 { ink(0xE2DCA6, 1.0) } else { let e = ab(sn(x * 40.0 + 1.2 * sn(q.z * 26.0))) * ab(cs(q.z * 36.0 - x * 12.0)); mix_ink(0xB0BE68, 0x56723A, ramp(0.05, 0.45, e) * 0.85 + 0.1, 1.0) } }
+pub fn crab() -> Model {
+    let m = Model { name: "crab" }
+    
+    m.dyed("root", "shell", clay(.CrabBody, v(-0.24, 0.03, -0.17), v(0.24, 0.26, 0.17), 0.011, 540u64), |q, n| crab_dye(q, n)); legs(mut m, "shell", 0.20, 0.180, 0.0190, 0xC8341C, 0xFFB878)
+    let arm = clay(.CrabArm, v(0.06, 0.05, 0.02), v(0.34, 0.36, 0.36), 0.010, 370u64)
+    for s in [1.0f32, -1.0f32] { let k = if s > 0.0 { 1.22 } else { 0.92 }; let a = mesh(); put(mut a, arm, sized(k, v(0.12, 0.12, 0.08))); let b = mesh(); put(mut b, a, bloodshot.Transform3D { x: v(s, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.0, 0.0, 0.0) }); m.dyed(side("arm", s), "shell", move b, |q, n| { let y = 0.12 + (q.y - 0.12) / k; if y > 0.285 { ink(0xFFF0D8, 1.0) } else { mix_ink(0xC42E1A, 0xFF7A40, ramp(0.10, 0.26, y) + 0.25 * fuzz(q, 40.0), 1.0) } }) }
+    let st = mesh(); for s in [1.0f32, -1.0f32] { tube(mut st, [v(0.044 * s, 0.185, 0.080), v(0.050 * s, 0.230, 0.098), v(0.054 * s, 0.262, 0.102)], [0.017, 0.013, 0.016], 7u64, 1u64) }; m.dyed("root", "shell", move st, |q, n| mix_ink(0xE24A28, 0xFF9458, ramp(0.19, 0.26, q.y), 1.0))
+    for s in [1.0f32, -1.0f32] { let c = v(0.056 * s, 0.288, 0.106); let o = v(0.10 * s, 0.05, 1.0); eye(mut m, "root", c, o, 0.032, 0.72, 0.76, 0x201410, 0xFFFBF0); lid(mut m, "root", "shell", c, o, 0.032, 0.78, 0.16 * s, 0xE8502C) }
+    let sm = mesh(); tube(mut sm, [v(-0.042, 0.140, 0.119), v(-0.022, 0.123, 0.126), v(0.0, 0.118, 0.129), v(0.022, 0.123, 0.126), v(0.042, 0.140, 0.119)], [0.003, 0.0055, 0.006, 0.0055, 0.003], 5u64, 2u64); m.dyed("root", "shell", move sm, |q, n| ink(0x4A140E, 1.0)); m
+}
+/// Harbour seal, 1.2 long, head up, wants something.
+// pivot head 0 0.42 0.36 / finL 0.17 0.12 0.16 / finR -0.17 0.12 0.16 / tail 0 0.11 -0.54
+priv fn crab_dye(q: bloodshot.V3, n: bloodshot.V3) -> u32 { if n.y < -0.35 || q.y < 0.088 { ink(0xFFD9A8, 1.0) } else { mix_ink(mix_ink(0xB82A18, 0xFF6A36, ramp(0.09, 0.21, q.y), 1.0), 0xFFB070, 0.7 * ramp(0.25, 0.75, fuzz(q, 40.0)), 1.0) } }
+pub fn seal() -> Model {
+    let m = Model { name: "seal" }
+    
+    m.dyed("root", "hide", clay(.SealBody, v(-0.30, -0.02, -0.66), v(0.30, 0.62, 0.56), 0.022, 900u64), |q, n| seal_coat(q, n)); m.dyed("head", "hide", clay(.SealHead, v(-0.18, 0.24, 0.20), v(0.18, 0.68, 0.62), 0.014, 560u64), |q, n| if q.z > 0.525 && q.y < 0.53 { mix_ink(0xE8E2D4, 0xCFC8BA, ramp(0.44, 0.52, q.y), 1.0) } else { seal_coat(q, n) })
+    for s in [1.0f32, -1.0f32] {
+        eye(mut m, "head", v(0.058 * s, 0.556, 0.516), v(0.42 * s, 0.10, 0.90), 0.033, 1.12, 1.30, 0x3A261A, 0x6A5444)
+        let f = foil(9u64, 8u64, 0.040, v(0.4 * s, 1.0, 0.0).unit(), |u| v(s * (0.13 + 0.27 * u), 0.160 - 0.145 * sn(1.5 * u), 0.255 + 0.06 * sn(3.0 * u) - 0.08 * u * u), |u| v(s * (0.12 + 0.25 * u), 0.150 - 0.135 * sn(1.5 * u), 0.105 - 0.02 * sn(3.0 * u) - 0.012 * ab(sn(u * 14.0)) + 0.05 * u * u * u)); m.dyed(side("fin", s), "hide", move f, |q, n| mix_ink(0x8A9098, 0x4C5056, ramp(0.18, 0.38, ab(q.x)), 1.0))
+        let h = foil(8u64, 8u64, 0.026, v(0.0, 1.0, 0.0), |u| v(s * (0.005 + 0.15 * u * u + 0.05 * u), 0.110 - 0.050 * u, -0.50 - 0.22 * u), |u| v(s * (0.005 + 0.02 * u + 0.06 * u * u), 0.112 - 0.050 * u, -0.52 - 0.24 * u - 0.02 * ab(sn(u * 12.0)))); m.dyed("tail", "hide", move h, |q, n| mix_ink(0x8A9098, 0x4C5056, ramp(-0.52, -0.74, q.z), 1.0))
+    }
+    let n0 = mesh(); orb(mut n0, v(0.0, 0.517, 0.572), v(0.024, 0.017, 0.016), 2u32); m.dyed("head", "eye", move n0, |q, n| ink(0x1C1614, 1.0)); let w = mesh(); for s in [1.0f32, -1.0f32] { for i in 0..3 { let k = i.to_f32() - 1.0; tube(mut w, [v(0.060 * s, 0.488 + 0.012 * k, 0.560), v(0.115 * s, 0.484 + 0.022 * k, 0.580), v(0.165 * s, 0.462 + 0.036 * k, 0.570)], [0.0028, 0.0022, 0.0010], 3u64, 2u64) } }; m.dyed("head", "hair", move w, |q, n| ink(0xF6F0E4, 1.0)); m
+}
+
+// ------------------------------------------------------------------ the yard
+/// Goat, 0.7 at the horns. Front legs are armL and armR.
+// pivot head 0 0.42 0.14 / armL 0.07 0.32 0.13 / armR -0.07 0.32 0.13 / legL 0.075 0.32 -0.15 / legR -0.075 0.32 -0.15 / tail 0 0.44 -0.23
+priv fn seal_coat(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(q, 24.0); mix_ink(mix_ink(0xDCD6C8, 0x868E96, ramp(-0.45, 0.70, n.y), 1.0), 0x565C64, 0.75 * ramp(0.10, 0.50, f) * ramp(-0.1, 0.25, n.y), 1.0) }
+pub fn goat() -> Model {
+    let m = Model { name: "goat" }; 
+    m.dyed("root", "hide", clay(.GoatBody, v(-0.18, 0.18, -0.29), v(0.18, 0.54, 0.26), 0.014, 600u64), |q, n| goat_coat(q, n)); m.dyed("head", "hide", clay(.GoatHead, v(-0.13, 0.28, 0.02), v(0.13, 0.70, 0.47), 0.012, 560u64), |q, n| if q.z > 0.385 && q.y > 0.525 && q.y < 0.565 && ab(q.x) < 0.024 { ink(0xE8A898, 1.0) } else if q.y < 0.47 { goat_coat(q, n) } else if ab(q.x) > 0.026 && q.z > 0.23 && q.y > 0.55 { mix_ink(0x8A5228, 0xB4743A, ramp(0.55, 0.62, q.y), 1.0) } else { ink(0xFFF6E4, 1.0) })
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.054 * s, 0.612, 0.312); let o = v(0.78 * s, 0.08, 0.62); eye(mut m, "head", c, o, 0.0215, 0.70, 1.12, 0xE8A83A, 0xFFF8EA); lid(mut m, "head", "hide", c, o, 0.0215, 0.55, 0.15 * s, 0x9A6030)
+        let e = foil(8u64, 6u64, 0.012, v(0.0, 0.5, 0.9).unit(), |u| v(s * (0.045 + 0.125 * u), 0.630 + 0.022 * sn(3.14 * u) - 0.045 * u * u, 0.235), |u| v(s * (0.045 + 0.125 * u), 0.602 - 0.022 * sn(3.14 * u) - 0.020 * u * u, 0.232)); m.dyed("head", "hide", move e, |q, n| if n.z > 0.3 { ink(0xF0B8A0, 1.0) } else { ink(0xA0642E, 1.0) })
+        let h = mesh(); tube(mut h, [v(0.026 * s, 0.640, 0.262), v(0.034 * s, 0.705, 0.240), v(0.048 * s, 0.740, 0.185), v(0.066 * s, 0.735, 0.125), v(0.080 * s, 0.700, 0.085)], [0.021, 0.019, 0.015, 0.010, 0.003], 7u64, 2u64); let hh = bend(h, 60.0, |q| q); m.dyed("head", "shell", move hh, |q, n| mix_ink(0xC8AC7C, 0x4A3A2A, ramp(0.22, 0.09, q.z) + 0.35 * ramp(0.3, 0.9, sn(q.z * 170.0 + q.y * 90.0)), 1.0))
+        for (z, node, back) in [(0.130f32, "arm", 0.0f32), (-0.150, "leg", 1.0)] { let l = mesh(); let x = 0.070 * s; tube(mut l, [v(x, 0.345, z), v(x * 1.04, 0.240, z + 0.012 - 0.004 * back), v(x * 1.05, 0.155, z - 0.022 * back), v(x * 1.05, 0.070, z - 0.004 * back), v(x * 1.05, 0.040, z + 0.004)], [0.056, 0.044, 0.029, 0.024, 0.027], 9u64, 2u64); m.dyed(side(node, s), "hide", move l, |q, n| mix_ink(0xE6D8BC, if back > 0.5 { 0xA8703A } else { 0xFFF6E4 }, ramp(0.10, 0.30, q.y), 1.0)); let f = mesh(); for t in [-1.0f32, 1.0f32] { cone(mut f, v(x * 1.05 + 0.0125 * t, 0.0, z + 0.012), v(x * 1.05 + 0.010 * t, 0.046, z + 0.004), 0.0180, 0.0150, 7u64) }; m.dyed(side(node, s), "shell", move f, |q, n| mix_ink(0x2C221C, 0x5A4636, ramp(0.0, 0.045, q.y), 1.0)) }
+    }
+    let bd = mesh(); for (dx, l) in [(0.0f32, 0.105f32), (0.012, 0.080), (-0.012, 0.085)] { tube(mut bd, [v(dx, 0.518, 0.372), v(dx * 1.4, 0.518 - l * 0.55, 0.386), v(dx * 0.8, 0.518 - l, 0.372)], [0.018, 0.014, 0.002], 6u64, 2u64) }; m.dyed("head", "hair", move bd, |q, n| mix_ink(0xC8AE84, 0xFFF4DE, ramp(0.42, 0.52, q.y), 1.0)); let t = mesh(); tube(mut t, [v(0.0, 0.430, -0.215), v(0.0, 0.475, -0.262), v(0.0, 0.512, -0.280)], [0.022, 0.024, 0.004], 7u64, 2u64); m.dyed("tail", "hair", move t, |q, n| mix_ink(0x9A6030, 0xFFF4DE, ramp(-0.5, 0.4, n.z * -1.0), 1.0)); m
+}
+/// Hen, 0.44 at the comb.
+// pivot head 0 0.29 0.085 / wingL 0.09 0.26 0.06 / wingR -0.09 0.26 0.06 / legL 0.042 0.11 0 / legR -0.042 0.11 0 / tail 0 0.27 -0.13
+priv fn goat_coat(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(v(q.x + 0.3, q.y, q.z), 9.0) + 0.25 * fuzz(q, 40.0); mix_ink(mix_ink(0xD6C6A8, 0xFFF6E4, ramp(0.24, 0.46, q.y) + 0.15 * fuzz(q, 50.0), 1.0), 0x9C6030, ramp(0.06, 0.18, f) * ramp(0.24, 0.31, q.y), 1.0) }
+pub fn chicken() -> Model {
+    let m = Model { name: "chicken" }; 
+    m.dyed("root", "feather", clay(.Hen, v(-0.16, 0.06, -0.22), v(0.16, 0.40, 0.18), 0.012, 560u64), |q, n| chicken_coat(q, n)); m.dyed("head", "feather", clay(.HenHead, v(-0.09, 0.20, 0.0), v(0.09, 0.44, 0.18), 0.009, 360u64), |q, n| mix_ink(0xE08A38, 0xFFC878, ramp(0.27, 0.38, q.y), 1.0))
+    let c = mesh(); for (y, z, r) in [(0.424f32, 0.122f32, 0.017f32), (0.434, 0.098, 0.021), (0.424, 0.072, 0.018), (0.408, 0.052, 0.012)] { orb(mut c, v(0.0, y, z), v(0.0095, r * 1.15, r), 1u32) }; for s in [1.0f32, -1.0f32] { orb(mut c, v(0.013 * s, 0.322, 0.147), v(0.010, 0.021, 0.011), 1u32) }; m.dyed("head", "skin", move c, |q, n| mix_ink(0xB81420, 0xF03A34, ramp(-0.4, 0.8, n.y), 1.0)); let b = mesh(); tube(mut b, [v(0.0, 0.368, 0.140), v(0.0, 0.366, 0.170), v(0.0, 0.354, 0.196)], [0.019, 0.013, 0.003], 7u64, 1u64); m.dyed("head", "shell", move b, |q, n| mix_ink(0xE09018, 0xFFC84A, ramp(-0.3, 0.6, n.y), 1.0))
+    for i in 0..5 { let k = i.to_f32() - 2.0; let t = foil(6u64, 6u64, 0.009, v(1.0, 0.0, 0.0), |u| v(k * (0.010 + 0.018 * u), 0.305 + (0.155 - 0.020 * ab(k)) * u, -0.120 - 0.055 * u - 0.02 * sn(3.14 * u)), |u| v(k * (0.010 + 0.018 * u), 0.265 + (0.175 - 0.020 * ab(k)) * u, -0.135 - 0.125 * sn(1.9 * u) + 0.055 * u * u * u)); m.dyed("tail", "feather", move t, |q, n| mix_ink(0xA84A1C, 0x1F3A34, ramp(0.30, 0.38, q.y), 1.0)) }
+    for s in [1.0f32, -1.0f32] { let w = foil(12u64, 8u64, 0.026, v(s, 0.25, 0.0).unit(), |u| v(s * (0.088 + 0.022 * sn(3.0 * u)), 0.262 + 0.012 * sn(3.14 * u), 0.075 - 0.225 * u), |u| v(s * (0.098 + 0.026 * sn(3.0 * u)), 0.215 - 0.075 * sn(2.7 * u) + 0.030 * u - 0.014 * ab(sn(u * 18.85)), 0.070 - 0.240 * u)); m.dyed(side("wing", s), "feather", move w, |q, n| mix_ink(mix_ink(0x6E2E12, 0xE8923E, ramp(0.135, 0.245, q.y), 1.0), 0x1F3A34, ramp(-0.06, -0.15, q.z), 1.0))
+        eye(mut m, "head", v(0.036 * s, 0.382, 0.124), v(0.80 * s, 0.08, 0.58), 0.0165, 0.72, 1.02, 0xD8601A, 0xFFF4DC); let l = mesh(); tube(mut l, [v(0.042 * s, 0.115, 0.0), v(0.043 * s, 0.012, 0.004)], [0.0125, 0.0085], 6u64, 1u64); for (dx, dz) in [(-0.026f32, 0.044f32), (0.0, 0.054), (0.026, 0.044), (0.0, -0.030)] { tube(mut l, [v(0.043 * s, 0.010, 0.004), v(0.043 * s + dx * 0.6, 0.011, 0.004 + dz * 0.6), v(0.043 * s + dx, 0.003, 0.004 + dz)], [0.0085, 0.0075, 0.003], 5u64, 1u64) }; m.dyed(side("leg", s), "skin", move l, |q, n| mix_ink(0xE0902A, 0xFFC45A, ramp(0.0, 0.08, q.y), 1.0)) }
+    m
+}
+
+// ------------------------------------------------------------------ the water
+/// Reef fish, tall and flat, 0.55 long, yellow and very sure of it.
+// pivot tail 0 0 -0.18 / finL 0.05 -0.02 0.07 / finR -0.05 -0.02 0.07
+priv fn chicken_coat(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = sn(q.y * 90.0) * sn(q.z * 75.0 + q.x * 40.0); mix_ink(mix_ink(0xB45A26, 0xF4AE58, ramp(0.10, 0.32, q.y), 1.0), 0x8A3E1A, 0.35 * ramp(0.2, 0.9, f) + 0.45 * ramp(0.02, -0.15, q.z), 1.0) }
+pub fn fish1() -> Model {
+    let m = Model { name: "fish1" }; let b = hull([v(0.0, -0.012, 0.275), v(0.0, -0.006, 0.245), v(0.0, 0.004, 0.180), v(0.0, 0.006, 0.090), v(0.0, 0.004, -0.020), v(0.0, 0.0, -0.120), v(0.0, 0.0, -0.180), v(0.0, 0.0, -0.215)], [0.012, 0.030, 0.050, 0.062, 0.056, 0.036, 0.018, 0.012], [0.012, 0.040, 0.105, 0.155, 0.160, 0.105, 0.046, 0.034], 16u64, 4u64)
+    
+    m.dyed("root", "skin", move b, |q, n| fish1_skin(q, n)); 
+    m.dyed("root", "skin", foil(12u64, 6u64, 0.012, v(1.0, 0.0, 0.0), |u| v(0.0, 0.080 + 0.065 * sn(3.14 * u), 0.140 - 0.290 * u), |u| v(0.0, 0.085 + (0.150 + 0.022 * ab(cs(u * 18.85))) * sn(2.9 * mn(1.0, u + 0.08)), 0.120 - 0.330 * u)), |q, n| fish1_edge(q, n)); m.dyed("root", "skin", foil(9u64, 6u64, 0.012, v(1.0, 0.0, 0.0), |u| v(0.0, -0.080 - 0.055 * sn(3.14 * u), 0.030 - 0.175 * u), |u| v(0.0, -0.085 - 0.140 * sn(2.8 * mn(1.0, u + 0.10)), 0.005 - 0.215 * u)), |q, n| fish1_edge(q, n))
+    m.dyed("tail", "skin", foil(10u64, 6u64, 0.014, v(1.0, 0.0, 0.0), |u| v(0.0, 0.030 - 0.060 * u, -0.190), |u| v(0.0, 0.125 - 0.250 * u, -0.345 + 0.060 * sn(3.14 * u))), |q, n| mix_ink(0x2A6AD8, 0xFFD23A, ramp(-0.20, -0.29, q.z), 1.0)); let l = mesh(); orb(mut l, v(0.0, -0.004, 0.276), v(0.016, 0.010, 0.012), 1u32); orb(mut l, v(0.0, -0.020, 0.270), v(0.014, 0.009, 0.012), 1u32); m.dyed("root", "skin", move l, |q, n| ink(0xF08A5A, 1.0))
+    for s in [1.0f32, -1.0f32] { eye(mut m, "root", v(0.040 * s, 0.034, 0.188), v(0.94 * s, 0.05, 0.34), 0.0265, 0.72, 1.02, 0x8AD0F0, 0xFFFBF0); m.dyed(side("fin", s), "skin", foil(7u64, 6u64, 0.008, v(0.6 * s, 0.0, 1.0).unit(), |u| v(s * (0.050 + 0.085 * u), -0.005 + 0.020 * u, 0.080 - 0.080 * u), |u| v(s * (0.050 + 0.075 * u), -0.030 - 0.055 * sn(2.7 * u), 0.070 - 0.085 * u)), |q, n| mix_ink(0xFFB61A, 0xFFF0A8, ramp(0.05, 0.13, ab(q.x)), 1.0)) }
+    m
+}
+/// Clown fish, 0.45 long, mostly cheeks.
+// pivot tail 0 0 -0.15 / finL 0.07 -0.02 0.05 / finR -0.07 -0.02 0.05
+priv fn fish1_skin(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let k = q.z + 0.12 * q.y; if k > 0.135 && k < 0.190 { ink(0x18264E, 1.0) } else if k < -0.095 { mix_ink(0x2A6AD8, 0x18264E, ramp(-0.10, -0.22, k), 1.0) } else if k > 0.190 { mix_ink(0xFFF2C8, 0xFFD84A, ramp(0.27, 0.19, k), 1.0) } else { mix_ink(0xFFF0A0, 0xFFC21E, ramp(-0.13, 0.10, q.y) + 0.2 * sn(q.z * 110.0), 1.0) } }
+priv fn fish1_edge(q: bloodshot.V3, n: bloodshot.V3) -> u32 { mix_ink(0xFFB61A, 0x2A6AD8, ramp(0.14, 0.215, ab(q.y)), 1.0) }
+pub fn fish2() -> Model {
+    let m = Model { name: "fish2" }; let b = hull([v(0.0, -0.004, 0.212), v(0.0, -0.002, 0.190), v(0.0, 0.004, 0.130), v(0.0, 0.006, 0.050), v(0.0, 0.004, -0.040), v(0.0, 0.0, -0.120), v(0.0, 0.0, -0.175)], [0.016, 0.050, 0.080, 0.090, 0.078, 0.046, 0.020], [0.016, 0.052, 0.094, 0.116, 0.100, 0.060, 0.036], 16u64, 4u64)
+    m.dyed("root", "skin", move b, |q, n| { let bow = 0.8 * q.y * q.y; let d = mn(ab(q.z - 0.098 + bow) - 0.018, mn(ab(q.z + 0.012 - 2.0 * bow) - 0.020, ab(q.z + 0.128) - 0.012)); if d < 0.0 { ink(0xFFFAF0, 1.0) } else if d < 0.010 { ink(0x2A1610, 1.0) } else { mix_ink(0xFFB052, 0xF4561A, ramp(-0.10, 0.06, q.y), 1.0) } }); 
+    m.dyed("root", "skin", foil(12u64, 8u64, 0.014, v(1.0, 0.0, 0.0), |u| v(0.0, 0.070 + 0.035 * sn(3.14 * u), 0.085 - 0.220 * u), |u| v(0.0, 0.075 + (0.070 + 0.022 * ab(cs(u * 5.0))) * sn(3.0 * mn(1.0, u + 0.07)), 0.070 - 0.245 * u)), |q, n| fish2_edge(q, n)); m.dyed("root", "skin", foil(7u64, 8u64, 0.012, v(1.0, 0.0, 0.0), |u| v(0.0, -0.065 - 0.020 * sn(3.14 * u), -0.020 - 0.100 * u), |u| v(0.0, -0.070 - 0.085 * sn(2.8 * mn(1.0, u + 0.10)), -0.035 - 0.130 * u)), |q, n| fish2_edge(q, n))
+    m.dyed("tail", "skin", foil(12u64, 10u64, 0.014, v(1.0, 0.0, 0.0), |u| v(0.0, 0.032 - 0.064 * u, -0.155), |u| v(0.0, 0.092 - 0.184 * u, -0.215 - 0.060 * std.f32.sqrt(mx(0.0, sn(3.14159 * u))))), |q, n| { let r = v(0.0, q.y, q.z + 0.165).length(); if r > 0.094 { ink(0x2A1610, 1.0) } else { mix_ink(0xF4561A, 0xFFA848, ramp(0.0, 0.09, r), 1.0) } })
+    for s in [1.0f32, -1.0f32] { eye(mut m, "root", v(0.056 * s, 0.032, 0.152), v(0.80 * s, 0.06, 0.60), 0.0290, 0.80, 1.05, 0xE8902A, 0xFFFBF0); m.dyed(side("fin", s), "skin", foil(8u64, 8u64, 0.010, v(0.7 * s, 0.0, 1.0).unit(), |u| v(s * (0.068 + 0.090 * u), 0.008 + 0.018 * sn(3.0 * u), 0.055 - 0.070 * u), |u| v(s * (0.068 + 0.082 * u), -0.032 - 0.062 * sn(2.6 * u) + 0.03 * u * u, 0.045 - 0.080 * u)), |q, n| if ab(q.x) > 0.138 { ink(0x2A1610, 1.0) } else { mix_ink(0xF4561A, 0xFFB052, ramp(0.07, 0.13, ab(q.x)), 1.0) }) }
+    let l = mesh(); tube(mut l, [v(-0.026, -0.010, 0.200), v(-0.012, -0.020, 0.210), v(0.0, -0.022, 0.213), v(0.012, -0.020, 0.210), v(0.026, -0.010, 0.200)], [0.002, 0.0042, 0.0046, 0.0042, 0.002], 5u64, 2u64); m.dyed("root", "skin", move l, |q, n| ink(0x7A2410, 1.0)); m
+}
+/// The whale: 12 long, humpback, pleated throat, forgiving eyes.
+// pivot tail 0 0.2 -3.3 / finL 1.35 -0.7 2.2 / finR -1.35 -0.7 2.2
+priv const WZ: [f32; 9] = [5.70, 5.30, 4.40, 3.00, 1.30, -0.50, -2.10, -3.30, -3.90]
+priv const WY: [f32; 9] = [0.05, 0.05, 0.02, -0.05, 0.00, 0.05, 0.14, 0.22, 0.25]
+priv const WW: [f32; 9] = [0.45, 0.92, 1.36, 1.68, 1.80, 1.56, 1.08, 0.66, 0.48]
+priv const WH: [f32; 9] = [0.34, 0.74, 1.12, 1.48, 1.62, 1.42, 1.00, 0.64, 0.50]
+priv fn whale_at(z: f32, a: f32, out: f32) -> bloodshot.V3 {
+    let i = 0u64; while i < 7 && z < WZ[i + 1] { i += 1 }; let t = mx(0.0, mn(1.0, (WZ[i] - z) / (WZ[i] - WZ[i + 1]))); let w = WW[i] + (WW[i + 1] - WW[i]) * t + out; let h = WH[i] + (WH[i + 1] - WH[i]) * t + out; let y = WY[i] + (WY[i + 1] - WY[i]) * t; v(w * sn(a), y - h * cs(a), z)
+}
+priv fn fish2_edge(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let r = v(0.0, q.y, 0.0).length(); if r > 0.138 { ink(0x2A1610, 1.0) } else { mix_ink(0xF4561A, 0xFF9A3A, ramp(0.09, 0.14, r), 1.0) } }
+pub fn whale() -> Model {
+    let m = Model { name: "whale" }; let k: Vec<bloodshot.V3> = []; for i in 0..9 { k.push(v(0.0, WY[i], WZ[i])) }
+    
+    m.dyed("root", "hide", hull(k.view_of(), WW, WH, 22u64, 3u64), |q, n| whale_back(q, n))
+    let pl = mesh(); for i in 0..7 { let a = (i.to_f32() - 3.0) * 0.285; let end = 0.2 + 1.1 * ab(a); let p: Vec<bloodshot.V3> = []; let r: Vec<f32> = []; for j in 0..6 { let t = j.to_f32() / 5.0; let z = 5.25 - 0.25 * ab(a) + (end - 5.25 + 0.25 * ab(a)) * t; p.push(whale_at(z, a, 0.02 - 0.12 * t * t)); r.push(if j == 0 { 0.11 } else if j == 5 { 0.06 } else { 0.215 + 0.03 * sn(3.0 * t) }) }; tube(mut pl, p.view_of(), r.view_of(), 6u64, 2u64) }
+    m.dyed("root", "hide", move pl, |q, n| { let g = q.sub(whale_at(q.z, std.f32.atan2(q.x, -(q.y) * 1.1), 0.0)).length(); mix_ink(0x9AA8AC, 0xFBF4E6, ramp(0.02, 0.20, g), 1.0) })
+    let lip = mesh(); for s in [1.0f32, -1.0f32] { let p: Vec<bloodshot.V3> = []; let r: Vec<f32> = []; for (z, a) in [(5.66f32, 0.30f32), (5.30, 1.12), (4.60, 1.32), (3.90, 1.36), (3.30, 1.22), (3.00, 1.02)] { let q = whale_at(z, a, 0.025); p.push(v(q.x * s, q.y, q.z)); r.push(0.055) }; r[5] = 0.02; tube(mut lip, p.view_of(), r.view_of(), 5u64, 2u64) }; m.dyed("root", "hide", move lip, |q, n| ink(0x122238, 1.0))
+    let bar_ = mesh(); for i in 0..13 { let i2 = i.to_f32(); let z = 5.35 - 1.6 * rnd(i * 7 + 2); let a = 2.2 + 1.9 * rnd(i * 5 + 1); let r = 0.055 + 0.05 * rnd(i * 3 + 5); let q = whale_at(z, a, 0.02); orb(mut bar_, q, v(r * 1.2, r * 0.8, r * 1.2), 0u32); if i2 < 0.0 { return m } }; m.dyed("root", "hide", move bar_, |q, n| mix_ink(0x2C4A64, 0x7C98A8, ramp(0.0, 0.8, n.y), 1.0))
+    for s in [1.0f32, -1.0f32] {
+        let c0 = whale_at(3.35, 1.62, -0.10); let c = v(c0.x * s, c0.y + 0.04, c0.z); let o = v(0.93 * s, -0.02, 0.36); eye(mut m, "root", c, o, 0.300, 0.76, 1.04, 0x7A5230, 0xF8F2E2); lid(mut m, "root", "hide", c, o, 0.300, 0.50, 0.20 * s, 0x2A4A66)
+        let f = foil(13u64, 8u64, 0.17, v(0.35 * s, 1.0, 0.0).unit(), |u| v(s * (1.25 + 2.75 * u), -0.70 - 0.95 * u + 0.35 * sn(3.0 * u), 2.65 + 0.25 * sn(2.6 * u) - 1.75 * u * u + 0.06 * sn(u * 38.0)), |u| v(s * (1.20 + 2.60 * u), -0.75 - 0.95 * u + 0.35 * sn(3.0 * u), 1.65 + 0.15 * sn(3.0 * u) - 1.05 * u * u + 0.04 * sn(u * 30.0))); m.dyed(side("fin", s), "hide", move f, |q, n| if n.y < 0.1 || ab(q.x) > 3.55 { ink(0xF2EEE2, 1.0) } else { mix_ink(0x2A4A66, 0x6C8CA0, ramp(1.6, 3.6, ab(q.x)) + 0.2 * fuzz(q, 4.0), 1.0) })
+        let t = foil(11u64, 8u64, 0.15, v(0.0, 1.0, 0.0), |u| v(s * 1.95 * u, 0.30 + 0.22 * u * u, -5.05 - 0.10 * u - 1.05 * u * u), |u| v(s * 1.92 * u, 0.30 + 0.22 * u * u, -6.00 - 0.42 * sn(2.0 * u) + 0.17 * u * u * u + 0.05 * sn(u * 26.0) * u)); m.dyed("tail", "hide", move t, |q, n| if n.y < -0.05 { mix_ink(0x2A4A66, 0xF2EEE2, ramp(-5.4, -5.7, q.z) * ramp(0.25, 0.5, ab(q.x)), 1.0) } else { mix_ink(0x24425E, 0x44687F, ramp(-5.2, -6.3, q.z), 1.0) })
+    }
+    m.dyed("tail", "hide", hull([v(0.0, 0.20, -3.05), v(0.0, 0.24, -3.80), v(0.0, 0.29, -4.60), v(0.0, 0.30, -5.25), v(0.0, 0.30, -5.75)], [0.66, 0.46, 0.27, 0.20, 0.06], [0.66, 0.52, 0.38, 0.20, 0.05], 14u64, 2u64), |q, n| whale_back(q, n)); m.dyed("root", "hide", foil(6u64, 6u64, 0.11, v(1.0, 0.0, 0.0), |u| v(0.0, 1.20 + 0.62 * u, -0.95 - 0.95 * u), |u| v(0.0, 1.00 + 0.76 * u, -2.10 + 0.13 * u + 0.12 * sn(3.14 * u))), |q, n| mix_ink(0x1C3450, 0x3E6480, ramp(1.2, 1.8, q.y), 1.0)); let bh = mesh(); for s in [1.0f32, -1.0f32] { orb(mut bh, v(0.12 * s, 1.36, 3.05), v(0.09, 0.09, 0.24), 1u32) }; m.dyed("root", "hide", move bh, |q, n| ink(0x14283E, 1.0)); m
+}
+/// Dolphin, 1.75 long.
+// pivot tail 0 -0.01 -0.46 / finL 0.13 -0.08 0.20 / finR -0.13 -0.08 0.20
+priv fn whale_back(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(q, 1.9) + 0.4 * fuzz(q, 5.0); let e = q.y + 0.35 + 0.22 * f; if e < 0.0 { mix_ink(0xD8DCD8, 0xF4F0E4, ramp(-0.1, -0.9, e), 1.0) } else { mix_ink(mix_ink(0x4A728E, 0x1F3A58, ramp(-0.1, 1.2, q.y), 1.0), 0x7C9CB0, 0.55 * ramp(0.35, 1.0, f), 1.0) } }
+pub fn dolphin() -> Model {
+    let m = Model { name: "dolphin" }; 
+    m.dyed("root", "hide", hull([v(0.0, 0.020, 0.665), v(0.0, 0.026, 0.630), v(0.0, 0.034, 0.545), v(0.0, 0.034, 0.400), v(0.0, 0.030, 0.180), v(0.0, 0.026, -0.060), v(0.0, 0.010, -0.300), v(0.0, -0.010, -0.480), v(0.0, -0.016, -0.560)], [0.028, 0.070, 0.106, 0.134, 0.154, 0.146, 0.104, 0.060, 0.042], [0.030, 0.080, 0.126, 0.158, 0.182, 0.172, 0.128, 0.078, 0.056], 18u64, 3u64), |q, n| dolphin_coat(q, n))
+    let bk = hull([v(0.0, -0.008, 0.560), v(0.0, -0.018, 0.670), v(0.0, -0.022, 0.770), v(0.0, -0.018, 0.865), v(0.0, -0.014, 0.905)], [0.080, 0.058, 0.045, 0.036, 0.014], [0.064, 0.040, 0.029, 0.023, 0.009], 12u64, 2u64); m.dyed("root", "hide", move bk, |q, n| if n.y < -0.05 { ink(0xF6F0E4, 1.0) } else { mix_ink(0x9AB4C2, 0x4A6C84, ramp(0.0, 0.8, n.y), 1.0) })
+    let sm = mesh(); for s in [1.0f32, -1.0f32] { tube(mut sm, [v(0.010 * s, -0.020, 0.905), v(0.036 * s, -0.022, 0.862), v(0.047 * s, -0.026, 0.770), v(0.060 * s, -0.022, 0.670), v(0.086 * s, -0.008, 0.592), v(0.102 * s, 0.012, 0.548)], [0.0035, 0.0045, 0.0050, 0.0055, 0.0055, 0.0020], 5u64, 2u64) }; m.dyed("root", "hide", move sm, |q, n| ink(0x243C50, 1.0))
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.098 * s, 0.050, 0.530); let o = v(0.88 * s, 0.10, 0.46); eye(mut m, "root", c, o, 0.0310, 0.88, 1.12, 0x4A3020, 0xF6F0E4); lid(mut m, "root", "hide", c, o, 0.0310, 0.62, 0.20 * s, 0x4A6C84)
+        m.dyed(side("fin", s), "hide", foil(9u64, 8u64, 0.022, v(0.5 * s, 1.0, 0.0).unit(), |u| v(s * (0.120 + 0.230 * u), -0.075 - 0.130 * u, 0.270 - 0.05 * u - 0.150 * u * u), |u| v(s * (0.110 + 0.225 * u), -0.085 - 0.125 * u, 0.120 - 0.020 * sn(3.0 * u) - 0.055 * u * u)), |q, n| mix_ink(0x5A7E94, 0x2E4C62, ramp(0.14, 0.32, ab(q.x)), 1.0))
+        m.dyed("tail", "hide", foil(9u64, 8u64, 0.030, v(0.0, 1.0, 0.0), |u| v(s * (0.280 * u - 0.012), -0.020 + 0.02 * u, -0.650 - 0.160 * u - 0.120 * u * u), |u| v(s * (0.275 * u - 0.012), -0.020 + 0.02 * u, -0.860 - 0.095 * sn(2.0 * u) + 0.018 * u * u * u)), |q, n| mix_ink(0x5A7E94, 0x2E4C62, ramp(-0.74, -0.90, q.z), 1.0))
+    }
+    m.dyed("tail", "hide", hull([v(0.0, -0.010, -0.440), v(0.0, -0.016, -0.560), v(0.0, -0.020, -0.680), v(0.0, -0.020, -0.770), v(0.0, -0.020, -0.835)], [0.074, 0.044, 0.027, 0.022, 0.008], [0.086, 0.058, 0.044, 0.024, 0.008], 10u64, 2u64), |q, n| dolphin_coat(q, n)); m.dyed("root", "hide", foil(9u64, 8u64, 0.024, v(1.0, 0.0, 0.0), |u| v(0.0, 0.180 + 0.200 * u, 0.060 - 0.120 * u - 0.130 * u * u), |u| v(0.0, 0.170 + 0.205 * u, -0.160 + 0.055 * sn(3.14 * u) - 0.040 * u)), |q, n| mix_ink(0x4A6C84, 0x26425A, ramp(0.20, 0.36, q.y), 1.0)); m
+}
+/// Manta, 2.8 across.
+// pivot finL 0.35 0 0 / finR -0.35 0 0 / tail 0 0.03 -0.60
+priv fn dolphin_coat(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let e = q.y - 0.045 * ramp(0.35, -0.05, q.z) + 0.030 * sn(q.z * 7.0) + 0.02; if e < -0.045 { mix_ink(0xF2EEE2, 0xFFFAF0, ramp(-0.04, -0.12, e), 1.0) } else { mix_ink(mix_ink(0xC2D6DE, 0x7FA6BC, ramp(-0.03, 0.05, e), 1.0), 0x34586F, ramp(0.055, 0.115, e) + 0.06 * fuzz(q, 14.0), 1.0) } }
+pub fn manta() -> Model {
+    let m = Model { name: "manta" }; 
+    m.dyed("root", "hide", hull([v(0.0, 0.0, 0.560), v(0.0, 0.0, 0.520), v(0.0, 0.010, 0.340), v(0.0, 0.020, 0.080), v(0.0, 0.020, -0.200), v(0.0, 0.020, -0.480), v(0.0, 0.028, -0.660)], [0.200, 0.250, 0.330, 0.380, 0.330, 0.170, 0.040], [0.030, 0.060, 0.115, 0.140, 0.115, 0.065, 0.028], 18u64, 3u64), |q, n| manta_skin(q, n))
+    for s in [1.0f32, -1.0f32] {
+        m.dyed(side("fin", s), "hide", foil(15u64, 10u64, 0.090, v(0.0, 1.0, 0.0), |u| v(s * (0.16 + 1.26 * u), 0.010 + 0.24 * sn(1.9 * u) * u, 0.460 + 0.03 * sn(4.0 * u) - 0.22 * u - 0.50 * u * u * u), |u| v(s * (0.10 + 1.30 * u), 0.012 + 0.24 * sn(1.9 * u) * u, -0.520 + 0.62 * u - 0.38 * u * u * u + 0.02 * sn(6.2 * u))), |q, n| manta_skin(q, n))
+        let h = foil(7u64, 6u64, 0.040, v(0.8 * s, 0.6, 0.0).unit(), |u| v(s * (0.205 + 0.045 * sn(3.0 * u)), 0.045 - 0.040 * u, 0.440 + 0.400 * u), |u| v(s * (0.220 + 0.020 * sn(3.0 * u)), -0.065 - 0.075 * u + 0.080 * u * u, 0.430 + 0.360 * u)); m.dyed("root", "hide", move h, |q, n| mix_ink(0x22385A, 0x3C6084, ramp(0.5, 0.75, q.z), 1.0)); let c = v(0.262 * s, 0.020, 0.450); let o = v(0.92 * s, 0.10, 0.45); eye(mut m, "root", c, o, 0.040, 0.85, 1.12, 0x6A5030, 0xF6F0E4); lid(mut m, "root", "hide", c, o, 0.040, 0.60, 0.15 * s, 0x2C4668)
+    }
+    let mo = mesh(); tube(mut mo, [v(-0.155, -0.010, 0.545), v(-0.08, -0.022, 0.572), v(0.0, -0.026, 0.578), v(0.08, -0.022, 0.572), v(0.155, -0.010, 0.545)], [0.006, 0.013, 0.015, 0.013, 0.006], 6u64, 2u64); m.dyed("root", "hide", move mo, |q, n| ink(0x14202E, 1.0)); let t = mesh(); tube(mut t, [v(0.0, 0.028, -0.56), v(0.0, 0.034, -0.80), v(0.02, 0.050, -1.10), v(0.0, 0.040, -1.42), v(-0.03, 0.060, -1.70)], [0.034, 0.024, 0.016, 0.010, 0.003], 6u64, 3u64); m.dyed("tail", "hide", move t, |q, n| mix_ink(0x22385A, 0x14202E, ramp(-0.7, -1.4, q.z), 1.0)); m
+}
+/// Angler fish, 1 long, half of it mouth.
+// pivot jaw 0 -0.08 -0.16 / tail 0 0.05 -0.44 / finL 0.23 -0.02 -0.08 / finR -0.23 -0.02 -0.08 / light 0 0.25 0.05
+priv fn manta_skin(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let x = ab(q.x); if n.y < -0.08 { let g = v(x - 0.16, 0.0, q.z - 0.12).length(); if g < 0.20 && sn(q.z * 60.0 + x * 20.0) > 0.45 && q.y < 0.0 && x > 0.08 && x < 0.27 { ink(0x52606E, 1.0) } else if x > 1.10 || fuzz(q, 9.0) > 0.66 { ink(0x5A6A7C, 1.0) } else { ink(0xF6F2E8, 1.0) } } else { let sh = v((x - 0.40) * 0.8, 0.0, q.z - 0.30 + 0.35 * x).length(); mix_ink(0xE8ECEC, mix_ink(0x22385A, 0x3F6890, ramp(0.2, 1.3, x) + 0.3 * fuzz(q, 5.0), 1.0), ramp(0.09, 0.19, sh), 1.0) } }
+pub fn anglerfish() -> Model {
+    let m = Model { name: "anglerfish" }
+    
+    m.dyed("root", "hide", clay(.Angler, v(-0.30, -0.28, -0.56), v(0.30, 0.34, 0.30), 0.020, 760u64), |q, n| if ell(q, v(0.0, -0.085, 0.230), v(0.225, 0.115, 0.300)) < 0.014 { mix_ink(0x5A1020, 0xC23A48, ramp(-0.10, 0.22, q.z), 1.0) } else { anglerfish_hide(q, n) })
+    m.dyed("jaw", "hide", clay(.AnglerJaw, v(-0.30, -0.30, -0.32), v(0.30, 0.06, 0.40), 0.020, 520u64), |q, n| if ell(q, v(0.0, -0.030, 0.050), v(0.200, 0.150, 0.255)) < 0.012 { mix_ink(0x5A1020, 0xC23A48, ramp(-0.10, 0.28, q.z), 1.0) } else { anglerfish_hide(q, n) })
+    let lo = mesh(); let hi = mesh(); for i in 0..9 { let a = (i.to_f32() - 4.0) * 0.30; let l = 0.075 + 0.040 * ab(sn(i.to_f32() * 2.1 + 0.6)); let b = v(0.222 * sn(a), -0.100 + 0.09 * ramp(0.12, 0.32, 0.03 + 0.28 * cs(a)), 0.035 + 0.275 * cs(a)); tube(mut lo, [b.add(v(0.0, -0.02, 0.0)), b.add(v(-0.010 * sn(a), l * 0.55, 0.006)), b.add(v(-0.034 * sn(a), l, -0.022 * cs(a)))], [0.017, 0.012, 0.002], 6u64, 1u64) }
+    for i in 0..8 { let a = (i.to_f32() - 3.5) * 0.30; let l = 0.065 + 0.030 * ab(sn(i.to_f32() * 1.7)); let b = v(0.205 * sn(a), 0.022 - 0.04 * ab(sn(a)), -0.045 + 0.265 * cs(a)); tube(mut hi, [b.add(v(0.0, 0.022, -0.01)), b.add(v(0.0, -l * 0.5, 0.008)), b.add(v(-0.010 * sn(a), -l, -0.004))], [0.015, 0.010, 0.002], 6u64, 1u64) }
+    m.dyed("jaw", "shell", move lo, |q, n| mix_ink(0xC8B088, 0xFFFBEA, ramp(-0.10, 0.0, q.y), 1.0)); m.dyed("root", "shell", move hi, |q, n| mix_ink(0xFFFBEA, 0xC8B088, ramp(-0.05, 0.03, q.y), 1.0))
+    for s in [1.0f32, -1.0f32] { let c = v(0.142 * s, 0.158, 0.178); let o = v(0.42 * s, 0.05, 0.90); eye(mut m, "root", c, o, 0.056, 0.42, 0.74, 0x7AE8D8, 0xFFF6D8); lid(mut m, "root", "hide", c, o, 0.056, 0.40, -0.25 * s, 0x5A3A56); m.dyed(side("fin", s), "hide", foil(9u64, 6u64, 0.016, v(0.5 * s, 0.0, 1.0).unit(), |u| v(s * (0.22 + 0.15 * u), 0.03 + 0.05 * u, -0.06 - 0.10 * u), |u| v(s * (0.22 + 0.13 * u), -0.06 - 0.075 * sn(2.6 * u) + 0.014 * sn(u * 24.0), -0.08 - 0.12 * u)), |q, n| mix_ink(0x5A3A56, 0xC27A8A, ramp(0.24, 0.36, ab(q.x)), 1.0)) }
+    
+    m.dyed("tail", "hide", foil(12u64, 6u64, 0.018, v(1.0, 0.0, 0.0), |u| v(0.0, 0.095 - 0.090 * u, -0.440), |u| v(0.0, 0.190 - 0.290 * u, -0.560 - 0.080 * sn(3.14 * u) - 0.020 * ab(sn(u * 15.7)))), |q, n| anglerfish_fin(q, n)); m.dyed("root", "hide", foil(9u64, 6u64, 0.018, v(1.0, 0.0, 0.0), |u| v(0.0, 0.235 - 0.120 * u, -0.140 - 0.230 * u), |u| v(0.0, 0.235 - 0.100 * u + (0.110 + 0.024 * ab(cs(u * 14.14))) * sn(2.9 * mn(1.0, u + 0.05)), -0.180 - 0.250 * u)), |q, n| mix_ink(0x4A2E4A, 0xC27A8A, ramp(0.24, 0.34, q.y), 1.0))
+    let r = mesh(); tube(mut r, [v(0.0, 0.250, 0.050), v(0.0, 0.390, 0.100), v(0.0, 0.490, 0.230), v(0.0, 0.500, 0.350), v(0.0, 0.455, 0.415)], [0.022, 0.014, 0.011, 0.009, 0.010], 7u64, 3u64); m.dyed("light", "hide", move r, |q, n| mix_ink(0x5A3A56, 0x9ADCD0, ramp(0.2, 0.42, q.z), 1.0)); let g = mesh(); orb(mut g, v(0.0, 0.415, 0.425), v(0.047, 0.052, 0.047), 2u32); m.dyed("light", "bio", move g, |q, n| mix_ink(0x7AF0E0, 0xE8FFF6, ramp(0.38, 0.45, q.y), 0.9)); m
+}
+/// Jelly, bell 0.8 across, 1.9 with its skirts.
+// pivot tail 0 -0.02 0
+priv fn anglerfish_hide(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(q, 26.0); mix_ink(mix_ink(0x7E5070, 0x3C2648, ramp(-0.2, 0.22, q.y), 1.0), 0xB07A98, 0.6 * ramp(0.15, 0.7, f), 1.0) }
+priv fn anglerfish_fin(q: bloodshot.V3, n: bloodshot.V3) -> u32 { mix_ink(0x5A3A56, 0xC27A8A, ramp(-0.46, -0.62, q.z), 1.0) }
+pub fn jelly() -> Model {
+    let m = Model { name: "jelly" }; let b = lathe([p(0.0, 0.330), p(0.120, 0.318), p(0.225, 0.275), p(0.315, 0.195), p(0.375, 0.085), p(0.400, -0.030), p(0.388, -0.085), p(0.360, -0.075), p(0.335, 0.020), p(0.265, 0.130), p(0.150, 0.195), p(0.0, 0.215)], 32u32); let bb = bend(b, 70.0, |q| { let a = std.f32.atan2(q.x, q.z); let k = ramp(0.20, -0.09, q.y) * (0.045 * ab(cs(a * 4.0)) + 0.0); v(q.x * (1.0 - k * 0.7), q.y + k * 1.1, q.z * (1.0 - k * 0.7)) })
+    m.dyed("root", "crystal", outward(bb), |q, n| { let a = ab(cs(std.f32.atan2(q.x, q.z) * 4.0)); mix_ink(if a > 0.82 { 0xFFE0F4 } else { 0xF08AD0 }, 0x7A5AE8, ramp(-0.05, 0.30, q.y) * (if a > 0.82 { 0.55 } else { 1.0 }), 1.0) })
+    let o = mesh(); for i in 0..4 { let a = 0.785 + 1.5708 * i.to_f32(); orb(mut o, v(0.120 * sn(a), 0.120, 0.120 * cs(a)), v(0.075, 0.055, 0.075), 1u32) }; for i in 0..8 { let a = 0.7854 * i.to_f32(); orb(mut o, v(0.382 * sn(a), -0.030, 0.382 * cs(a)), v(0.026, 0.026, 0.026), 1u32) }; m.dyed("root", "bio", move o, |q, n| mix_ink(0xFFB8F0, 0x9AF4FF, ramp(0.05, -0.02, q.y), 0.9))
+    for i in 0..4 { let a = 0.785 + 1.5708 * i.to_f32(); let c = v(sn(a), 0.0, cs(a)); let d = v(cs(a), 0.0, -sn(a)); let f = foil(16u64, 6u64, 0.014, c, |u| c.mul(0.085 + 0.05 * sn(u * 5.0 + a)).add(d.mul(0.060 * (1.0 - u * u) + 0.018 * sn(u * 38.0) * (1.0 - u))).add(v(0.0, 0.10 - 1.05 * u, 0.0)), |u| c.mul(0.075 + 0.05 * sn(u * 5.0 + a) + 0.02 * sn(u * 30.0)).sub(d.mul(0.060 * (1.0 - u * u) + 0.018 * cs(u * 41.0) * (1.0 - u))).add(v(0.0, 0.10 - 1.02 * u, 0.0))); m.dyed("tail", "petal", move f, |q, n| mix_ink(0xFFF0FA, 0xE878C8, ramp(-0.1, -0.9, q.y) + 0.3 * sn(q.y * 60.0), 1.0)) }
+    let t = mesh(); for i in 0..8 { let a = 0.3927 + 0.7854 * i.to_f32(); let l = 1.10 + 0.35 * sn(i.to_f32() * 2.3); let w = 0.035; tube(mut t, [v(0.345 * sn(a), -0.040, 0.345 * cs(a)), v((0.35 + w) * sn(a + 0.08), -0.10 - l * 0.28, (0.35 + w) * cs(a + 0.08)), v((0.30 - w) * sn(a - 0.10), -0.10 - l * 0.62, (0.30 - w) * cs(a - 0.10)), v(0.33 * sn(a + 0.12), -0.10 - l, 0.33 * cs(a + 0.12))], [0.011, 0.008, 0.006, 0.002], 4u64, 3u64) }; m.dyed("tail", "bio", move t, |q, n| mix_ink(0xE8A0FF, 0x7AE8FF, ramp(-0.2, -1.2, q.y), 0.8)); m
+}
+/// Squid, 1.7 long, swims pointing its arms at you.
+// pivot finL 0.05 0.03 -0.55 / finR -0.05 0.03 -0.55 / armL 0.04 0 0.30 / armR -0.04 0 0.30
+pub fn squid() -> Model {
+    let m = Model { name: "squid" }; 
+    m.dyed("root", "skin", hull([v(0.0, 0.025, -0.800), v(0.0, 0.025, -0.720), v(0.0, 0.020, -0.520), v(0.0, 0.012, -0.260), v(0.0, 0.005, -0.040), v(0.0, 0.0, 0.060), v(0.0, 0.0, 0.085)], [0.010, 0.050, 0.110, 0.148, 0.156, 0.150, 0.120], [0.010, 0.050, 0.108, 0.142, 0.150, 0.144, 0.115], 16u64, 3u64), |q, n| squid_skin(q, n)); m.dyed("root", "skin", hull([v(0.0, 0.0, 0.040), v(0.0, 0.004, 0.110), v(0.0, 0.010, 0.200), v(0.0, 0.002, 0.290), v(0.0, 0.0, 0.350)], [0.095, 0.108, 0.128, 0.095, 0.045], [0.090, 0.100, 0.110, 0.088, 0.045], 14u64, 2u64), |q, n| squid_skin(q, n))
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.108 * s, 0.018, 0.205); let o = v(0.93 * s, 0.10, 0.40); eye(mut m, "root", c, o, 0.054, 0.66, 1.05, 0xFFC84A, 0xFFF8EA); lid(mut m, "root", "skin", c, o, 0.054, 0.66, 0.15 * s, 0xB83044)
+        m.dyed(side("fin", s), "skin", foil(10u64, 8u64, 0.018, v(0.0, 1.0, 0.0), |u| v(s * (0.03 + 0.265 * u), 0.035 + 0.03 * sn(4.0 * u), -0.380 - 0.03 * u - 0.130 * u * u), |u| v(s * (0.01 + 0.275 * u), 0.030 + 0.03 * sn(4.0 * u + 0.6), -0.780 + 0.230 * u * u + 0.012 * sn(u * 22.0))), |q, n| mix_ink(0xC8384A, 0xFFB09A, ramp(0.10, 0.27, ab(q.x)), 1.0))
+        let a = mesh(); for i in 0..4 { let t = 0.45 + 0.75 * i.to_f32(); let dx = sn(t); let dy = cs(t); let l = 0.40 - 0.03 * i.to_f32(); let w = 0.03 * sn(i.to_f32() * 2.0); tube(mut a, [v(0.038 * dx * s, 0.040 * dy, 0.290), v(s * (0.070 * dx), 0.075 * dy, 0.290 + l * 0.35), v(s * (0.105 * dx + w), 0.100 * dy, 0.290 + l * 0.70), v(s * (0.150 * dx + w), 0.160 * dy, 0.290 + l * 0.98), v(s * (0.190 * dx), 0.215 * dy, 0.290 + l * 0.96)], [0.034, 0.029, 0.020, 0.011, 0.004], 5u64, 2u64) }; tube(mut a, [v(0.030 * s, 0.0, 0.300), v(0.060 * s, -0.015, 0.500), v(0.045 * s, 0.020, 0.700), v(0.085 * s, 0.010, 0.820), v(0.100 * s, 0.015, 0.880), v(0.105 * s, 0.020, 0.930)], [0.015, 0.012, 0.011, 0.024, 0.022, 0.003], 6u64, 2u64); m.dyed(side("arm", s), "skin", move a, |q, n| mix_ink(0xD04656, 0xFFC4AC, ramp(0.38, 0.72, q.z) + 0.25 * sn(q.z * 120.0), 1.0))
+    }
+    let sp = mesh(); for i in 0..10 { let z = -0.66 + 0.072 * i.to_f32(); let r = 0.060 + 0.105 * ramp(-0.75, -0.20, z); for s in [1.0f32, -1.0f32] { orb(mut sp, v(s * r * 0.72, 0.014 + r * 0.66, z), v(0.0085, 0.0085, 0.0085), 0u32) } }; m.dyed("root", "bio", move sp, |q, n| ink(0x9AF4FF, 0.7)); m
+}
+/// Yeti crab from the vents: white, long arms in fur sleeves it farms its supper on.
+// pivot armL 0.08 0.13 0.07 / armR -0.08 0.13 0.07 / legL 0.09 0.11 -0.02 / legR -0.09 0.11 -0.02
+priv fn squid_skin(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(q, 31.0); if n.y < -0.35 { ink(0xFFD8C8, 1.0) } else { mix_ink(mix_ink(0xF49078, 0xD0404E, ramp(-0.10, 0.13, q.y), 1.0), 0x8E1E34, 0.7 * ramp(0.10, 0.6, f), 1.0) } }
+pub fn vent_crab() -> Model {
+    let m = Model { name: "vent_crab" }; 
+    m.dyed("root", "shell", clay(.VentBody, v(-0.17, 0.03, -0.21), v(0.17, 0.24, 0.23), 0.011, 560u64), |q, n| vent_crab_dye(q, n)); legs(mut m, "shell", 0.185, 0.190, 0.0165, 0xF2D8C4, 0xE09A7C); let arm = clay(.VentArm, v(0.03, 0.06, 0.02), v(0.28, 0.23, 0.53), 0.011, 380u64)
+    for s in [1.0f32, -1.0f32] {
+        let b = mesh(); put(mut b, arm, bloodshot.Transform3D { x: v(s, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.0, 0.0, 0.0) }); m.dyed(side("arm", s), "shell", move b, |q, n| if q.z > 0.435 { mix_ink(0xFFD0B0, 0xE88A5A, ramp(0.43, 0.49, q.z), 1.0) } else { vent_crab_dye(q, n) })
+        let h = mesh(); for i in 0..120 { let t = rnd(i * 5 + 3); let a = 6.2831 * rnd(i * 7 + 1); let c = if t < 0.40 { mixv(v(0.095, 0.138, 0.080), v(0.200, 0.165, 0.150), t / 0.40) } else { mixv(v(0.200, 0.165, 0.150), v(0.206, 0.150, 0.385), (t - 0.40) / 0.60) }; let ax = if t < 0.40 { v(0.80, 0.23, 0.55) } else { v(0.05, -0.08, 1.0) }; let e = v(0.0, 1.0, 0.0).cross(ax).unit(); let f = ax.unit().cross(e); let d = e.mul(cs(a)).add(f.mul(sn(a))); let r = 0.024 + 0.014 * ramp(0.5, 0.9, t); let l = 0.020 + 0.018 * rnd(i * 11 + 4); let q0 = c.add(d.mul(r * 0.8)); let q1 = c.add(d.mul(r + l)).add(ax.unit().mul(0.030)).add(v(0.0, -0.012, 0.0)); let w = ax.unit().mul(0.013); let wd = d.cross(ax.unit()).mul(0.013); let p0 = mir(q0.add(w), s); let p1 = mir(q0.sub(w.mul(0.5)).add(wd), s); let p2 = mir(q0.sub(w.mul(0.5)).sub(wd), s); let tip = mir(q1, s); let one = mesh(); flat3(mut one, p0, p1, tip); flat3(mut one, p1, p2, tip); flat3(mut one, p2, p0, tip); let lit = outward(one); let soft_n = mir(d, s); for k in 0..lit.normals.len() { lit.normals[k] = lit.normals[k].mul(0.35).add(soft_n).unit() }; put(mut h, lit, nil()) }; m.dyed(side("arm", s), "hair", move h, |q, n| mix_ink(0xF0D8A8, 0xFFFDF2, ramp(0.08, 0.17, q.y) + 0.25 * fuzz(q, 70.0), 1.0))
+        let c = v(0.040 * s, 0.180, 0.118); let o = v(0.34 * s, 0.16, 0.90); eye(mut m, "root", c, o, 0.0245, 0.95, 1.18, 0xC05A6A, 0xFFF0E8); lid(mut m, "root", "shell", c, o, 0.0245, 0.72, 0.20 * s, 0xF4DCC8)
+    }
+    let sm = mesh(); tube(mut sm, [v(-0.026, 0.128, 0.151), v(-0.012, 0.119, 0.157), v(0.0, 0.116, 0.159), v(0.012, 0.119, 0.157), v(0.026, 0.128, 0.151)], [0.002, 0.0038, 0.0042, 0.0038, 0.002], 5u64, 2u64); m.dyed("root", "shell", move sm, |q, n| ink(0x8A3A34, 1.0)); m
+}
+/// Shrimp with a lamp, 0.65 long.
+// pivot tail 0 0.02 -0.16 / light 0 0.08 0.11 / legL 0.03 -0.05 0 / legR -0.03 -0.05 0
+priv fn vent_crab_dye(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let e = v(q.x / 0.115, 0.0, (q.z + 0.02) / 0.150).length(); mix_ink(mix_ink(0xD69C80, 0xFFF4E4, ramp(0.07, 0.17, q.y) + 0.15 * fuzz(q, 40.0), 1.0), 0xF0A888, 0.55 * ramp(0.60, 1.05, e) * ramp(0.24, 0.10, q.z), 1.0) }
+pub fn lamp_shrimp() -> Model {
+    let m = Model { name: "lamp_shrimp" }; let spine: [bloodshot.V3; 7] = [v(0.0, 0.020, -0.050), v(0.0, 0.048, -0.110), v(0.0, 0.050, -0.170), v(0.0, 0.026, -0.225), v(0.0, -0.018, -0.262), v(0.0, -0.068, -0.272), v(0.0, -0.112, -0.258)]
+    
+    m.dyed("root", "shell", hull([v(0.0, 0.012, 0.215), v(0.0, 0.010, 0.195), v(0.0, 0.008, 0.130), v(0.0, 0.010, 0.040), v(0.0, 0.020, -0.050), v(0.0, 0.030, -0.095)], [0.016, 0.042, 0.066, 0.076, 0.070, 0.050], [0.014, 0.040, 0.066, 0.082, 0.076, 0.055], 14u64, 3u64), |q, n| lamp_shrimp_dye(q, n))
+    for i in 0..6 { let a = spine[i]; let b = spine[i + 1]; let r = 0.072 - 0.0085 * i.to_f32(); let g = mesh(); let d = b.sub(a); let k: Vec<bloodshot.Sweep3D> = []; for (t, w) in [(-0.10f32, 0.70f32), (0.10, 1.0), (0.80, 0.98), (1.12, 0.80), (1.16, 0.60)] { k.push(bloodshot.section3d(a.add(d.mul(t)), r * w * 0.92, r * w)) }; g.sweep(k.view_of(), v(1.0, 0.0, 0.0), 12u64, 1u64); m.dyed(if i < 2 { "root" } else { "tail" }, "shell", move g, |q, n| { let t = q.sub(a).dot(d) / d.dot(d); if t > 0.74 { ink(0xFFF0DC, 1.0) } else { lamp_shrimp_dye(q, n) } }) }
+    for i in 0..5 { let k = i.to_f32() - 2.0; let f = foil(6u64, 6u64, 0.007, v(0.0, 0.5, -0.85).unit(), |u| v(k * (0.008 + 0.022 * u) + 0.018 * sn(2.9 * u + 0.15), -0.105 - 0.095 * u, -0.258 + 0.055 * u), |u| v(k * (0.008 + 0.022 * u) - 0.018 * sn(2.9 * u + 0.15), -0.105 - 0.095 * u, -0.258 + 0.055 * u)); m.dyed("tail", "shell", move f, |q, n| mix_ink(0xFF9068, 0xC82A3A, ramp(-0.12, -0.19, q.y), 1.0)) }
+    let an = mesh(); let ro = mesh(); tube(mut ro, [v(0.0, 0.050, 0.150), v(0.0, 0.068, 0.220), v(0.0, 0.080, 0.285)], [0.018, 0.010, 0.002], 6u64, 1u64); for s in [1.0f32, -1.0f32] { tube(mut an, [v(0.020 * s, 0.020, 0.205), v(0.060 * s, 0.075, 0.290), v(0.130 * s, 0.110, 0.260), v(0.200 * s, 0.095, 0.120), v(0.235 * s, 0.060, -0.060)], [0.0065, 0.0050, 0.0040, 0.0030, 0.0015], 4u64, 4u64); tube(mut an, [v(0.012 * s, 0.000, 0.205), v(0.030 * s, -0.005, 0.280), v(0.045 * s, 0.025, 0.350)], [0.0055, 0.0045, 0.0015], 4u64, 2u64) }; m.dyed("root", "shell", move ro, |q, n| lamp_shrimp_dye(q, n)); m.dyed("root", "shell", move an, |q, n| mix_ink(0xE83A3A, 0xFFD8C0, ramp(0.05, 0.22, ab(q.x)), 1.0))
+    for s in [1.0f32, -1.0f32] {
+        let c = v(0.046 * s, 0.046, 0.176); let o = v(0.72 * s, 0.14, 0.66); eye(mut m, "root", c, o, 0.0285, 0.98, 1.22, 0x4A2038, 0xFFF0E0); let l = mesh(); for i in 0..5 { let z = 0.110 - 0.045 * i.to_f32(); tube(mut l, [v(0.036 * s, -0.045, z), v(0.076 * s, -0.090, z + 0.016), v(0.066 * s, -0.150, z - 0.004)], [0.0095, 0.0070, 0.0020], 5u64, 2u64) }; m.dyed(side("leg", s), "shell", move l, |q, n| mix_ink(0xE8503E, 0xFFD8B8, ramp(-0.07, -0.14, q.y), 1.0))
+    }
+    let st = mesh(); tube(mut st, [v(0.0, 0.070, 0.110), v(0.0, 0.175, 0.115), v(0.0, 0.245, 0.170), v(0.0, 0.245, 0.245)], [0.010, 0.0075, 0.0065, 0.0065], 6u64, 3u64); m.dyed("light", "shell", move st, |q, n| mix_ink(0xE8503E, 0xFFC8A0, ramp(0.08, 0.2, q.y), 1.0)); let g = mesh(); orb(mut g, v(0.0, 0.210, 0.250), v(0.036, 0.042, 0.036), 2u32); m.dyed("light", "bio", move g, |q, n| mix_ink(0x7AF0E0, 0xF0FFF8, ramp(0.18, 0.24, q.y), 0.9)); let cp = mesh(); cone(mut cp, v(0.0, 0.238, 0.250), v(0.0, 0.262, 0.248), 0.029, 0.008, 9u64); m.dyed("light", "shell", move cp, |q, n| ink(0xB82A34, 1.0))
+    let sp = mesh(); for i in 0..5 { for s in [1.0f32, -1.0f32] { orb(mut sp, v(0.071 * s, 0.022, 0.100 - 0.042 * i.to_f32()), v(0.009, 0.009, 0.009), 0u32) } }; m.dyed("root", "bio", move sp, |q, n| ink(0x9AF4FF, 0.7)); m
+}
+priv const FAUNA: [str; 18] = ["gull", "turtle", "crab", "fish1", "fish2", "whale", "dolphin", "goat", "chicken", "seal", "parrot", "butterfly", "manta", "anglerfish", "jelly", "squid", "vent_crab", "lamp_shrimp"]
+priv fn lamp_shrimp_dye(q: bloodshot.V3, n: bloodshot.V3) -> u32 { if n.y < -0.4 && q.z > -0.1 { ink(0xFFE2C8, 1.0) } else { mix_ink(0xFFA070, 0xE83A3A, ramp(-0.5, 0.9, n.y) + 0.25 * fuzz(q, 50.0), 1.0) } }
+pub fn fauna_one(name: str) -> Option<Model> {
+    if name == "gull" { return .Some(gull()) }
+    if name == "turtle" { return .Some(turtle()) }
+    if name == "crab" { return .Some(crab()) }
+    if name == "fish1" { return .Some(fish1()) }
+    if name == "fish2" { return .Some(fish2()) }
+    if name == "whale" { return .Some(whale()) }
+    if name == "dolphin" { return .Some(dolphin()) }
+    if name == "goat" { return .Some(goat()) }
+    if name == "chicken" { return .Some(chicken()) }
+    if name == "seal" { return .Some(seal()) }
+    if name == "parrot" { return .Some(parrot()) }
+    if name == "butterfly" { return .Some(butterfly()) }
+    if name == "manta" { return .Some(manta()) }
+    if name == "anglerfish" { return .Some(anglerfish()) }
+    if name == "jelly" { return .Some(jelly()) }
+    if name == "squid" { return .Some(squid()) }
+    if name == "vent_crab" { return .Some(vent_crab()) }
+    if name == "lamp_shrimp" { return .Some(lamp_shrimp()) }
+    .None
+}
+pub fn fauna_all() -> Vec<Model> { let o: Vec<Model> = []; for n in FAUNA { match fauna_one(n) { .Some { value } => o.push(value), .None => {} } }; o }

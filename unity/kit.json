@@ -1,0 +1,18 @@
+{
+  "product": "New Land Smell",
+  "slug": "new-land-smell",
+  "id": "com.nearbycoder.newlandsmell",
+  "version": "1.0.0",
+  "company": "Nearbycoder",
+  "description": "You are a volcano, it is your first day, and there is nothing here but sea. Hold, let go, make land.",
+  "orientation": "any",
+  "scenes": [],
+  "web": {
+    "accent": "#ff8b4a",
+    "background": "#141a24",
+    "text": "#fbf1e4",
+    "tagline": "You are a volcano. It is your first day.",
+    "lines": ["Filling the sea", "Warming the rock", "Asking the gull to wait", "Clearing your throat", "Nearly land"],
+    "memory": 192
+  }
+}

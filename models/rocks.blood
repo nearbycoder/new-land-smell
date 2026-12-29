@@ -1,0 +1,352 @@
+/// Stone: weathered basalt, columns, pillow lava, glass, crystals, chimneys, the things that live on them, and one very old face.
+namespace bloodshot.nls
+
+priv fn fl(x: f32) -> f32 { std.f32.floor(x) }
+priv fn ab(x: f32) -> f32 { if x < 0.0 { -x } else { x } }
+priv fn h1(i: f32, s: u64) -> f32 { rnd((i + 1000.0).to_u64() * 131 + s * 17 + 5) }
+priv fn h2(i: f32, j: f32, s: u64) -> f32 { rnd((i + 400.0).to_u64() * 1009 + (j + 400.0).to_u64() * 37 + s * 13) }
+priv fn orb(i: u64, n: u64) -> bloodshot.V3 { let y = 1.0 - 2.0 * (i.to_f32() + 0.5) / n.to_f32(); let r = std.f32.sqrt(mx(0.0, 1.0 - y * y)); let a = i.to_f32() * 2.39996; v(cs(a) * r, y, sn(a) * r) }
+priv fn stray(i: u64) -> bloodshot.V3 { v(rnd(i * 3 + 1) * 2.0 - 1.0, rnd(i * 3 + 2) * 2.0 - 1.0, rnd(i * 3 + 3) * 2.0 - 1.0) }
+/// Two paints, one over the other.
+priv fn mixed(a: u32, b: u32, t: f32) -> u32 {
+    let k = mx(0.0, mn(1.0, t)); let o = 0u32
+    for s in [0u32, 8u32, 16u32] { let x = ((a >> s) & 255u32).to_f32(); let y = ((b >> s) & 255u32).to_f32(); o = o | ((x + (y - x) * k).to_u32() << s) }
+    o
+}
+/// Carved, then shaded like broken stone: soft across a worn face, hard at a fracture.
+priv fn hew<F: bloodshot.SdfField>(f: F, lo: bloodshot.V3, hi: bloodshot.V3, step: f32, keep: u64, crease: f32) -> bloodshot.Mesh3D { carve(f, lo, hi, step, keep).creased_normals(crease) }
+/// -1 in a hollow, 0 on the flat, 1 on a worn edge.
+priv fn relief<F: bloodshot.SdfField>(f: F, q: bloodshot.V3, n: bloodshot.V3, e: f32) -> f32 { let i = f.dist(q.sub(n.mul(e))) + e; let o = e - f.dist(q.add(n.mul(e))); mx(-1.0, mn(1.0, (i - o * 1.3) / e)) }
+
+// ------------------------------------------------------------------ beds, joints and columns
+/// How far each bed stands out (0..1) and how deep the weathered seam between beds is (0..1).
+priv fn beds(y: f32, h: f32, s: u64) -> (f32, f32) {
+    let t = y / h + 50.0 + 0.30 * sn(y * 1.9 / h + s.to_f32()); let k = fl(t); let u = t - k
+    let a = h1(k, s); let b = h1(k + 1.0, s)
+    (a + (b - a) * ramp(0.84, 1.0, u), mx(0.0, 1.0 - ab(u - 0.88) / 0.13))
+}
+/// One basalt block: a bedded box, tipped, split by joints, its corners broken off along flat fractures.
+@derive(Copy)
+pub struct Crag { pub seed: u64, pub mid: bloodshot.V3, pub half: bloodshot.V3, pub bed: f32, pub proud: f32, pub tipx: f32, pub tipz: f32, pub cuts: u64, pub chop: f32, pub joint: f32, pub soft: f32 = 0.0 }
+priv fn Crag.beds_at(f: Crag, q: bloodshot.V3) -> (f32, f32) { beds(q.y - q.x * f.tipx - q.z * f.tipz + 0.05 * f.half.x * fuzz(q, 2.0 / f.half.x), f.bed, f.seed) }
+priv fn Crag.joint_at(f: Crag, q: bloodshot.V3) -> (f32, f32) {
+    let t = (q.x * 0.86 + q.z * 0.42 + q.y * 0.16) / f.joint + 20.3 + 0.1 * fuzz(q, 3.0 / f.half.x); let k = fl(t); let u = t - k; let a = h1(k, f.seed + 40); let b = h1(k + 1.0, f.seed + 40)
+    (a + (b - a) * ramp(0.90, 1.0, u), mx(0.0, 1.0 - ab(u - 0.94) / 0.075))
+}
+impl bloodshot.SdfField for Crag {
+    fn dist(f: Crag, q: bloodshot.V3) -> f32 {
+        let z = f.half.x; let l = q.sub(f.mid); let (o, g) = f.beds_at(q); let (jo, jg) = f.joint_at(q)
+        let d = bloodshot.sdf_round_box(l, f.half.sub(v(0.06 * z, 0.06 * z, 0.06 * z)), 0.06 * z)
+        for i in 0..f.cuts { let w = orb(i, f.cuts).add(stray(f.seed * 60 + i).mul(0.45)).unit(); if w.y < -0.5 { continue }; let s = ab(w.x) * f.half.x + ab(w.y) * f.half.y + ab(w.z) * f.half.z; d = cut(d, l.dot(w) - s * (f.chop + 0.20 * rnd(f.seed * 90 + i)), 0.012 * z + f.soft) }
+        d + f.proud * (1.0 - o) + f.proud * 0.9 * g + f.proud * 0.8 * (1.0 - jo) + f.proud * 1.1 * jg + 0.020 * z * fuzz(q, 5.0 / z) + 0.009 * z * fuzz(q, 13.0 / z)
+    }
+}
+/// Weathered basalt: bleached tops, damp dark feet, dark seams, a rusty bed here and there, crusts of lichen.
+priv fn weather(q: bloodshot.V3, n: bloodshot.V3, z: f32, tall: f32, seam: f32, bed: f32) -> u32 {
+    let c = mixed(0x4C4843, 0x7C756B, 0.5 + 0.5 * fuzz(q, 3.1 / z)); c = mixed(c, 0x6E5444, 0.55 * ramp(0.62, 0.9, bed)); c = mixed(c, 0x36353A, 0.55 * ramp(0.35, 0.1, bed))
+    c = mixed(c, 0xA9A192, 0.70 * ramp(0.35, 0.95, n.y) * (0.6 + 0.4 * fuzz(q, 6.0 / z))); c = mixed(c, 0x2A2A2C, 0.75 * ramp(0.30 * tall, -0.02, q.y)); c = mixed(c, 0x1C1B1D, 0.80 * seam)
+    let l = fuzz(q.add(v(3.1, 0.7, 1.9)), 7.5 / z); if l > 0.60 && n.y > -0.1 { c = mixed(c, 0xC98A3A, 0.65 * ramp(0.60, 0.72, l)) } else if l < -0.62 && n.y > 0.1 { c = mixed(c, 0xB9C0A0, 0.60 * ramp(-0.62, -0.74, l)) }
+    ink(c, 0.88)
+}
+priv fn crag_dye(f: Crag, q: bloodshot.V3, n: bloodshot.V3) -> u32 { let (o, g) = f.beds_at(q); let (jo, jg) = f.joint_at(q); let r = relief(f, q, n, 0.07 * f.half.x); worn(weather(q, n, f.half.x, f.mid.y + f.half.y, mx(g, jg) * 0.9, o), r) }
+/// Rubs an edge pale and lets dirt settle in a hollow.
+priv fn worn(c: u32, r: f32) -> u32 { ink(if r > 0.0 { mixed(c & 0xFFFFFFu32, 0xC2B9A8, 0.55 * ramp(0.25, 0.95, r)) } else { mixed(c & 0xFFFFFFu32, 0x141316, 0.70 * ramp(-0.15, -0.8, r)) }, 0.9) }
+
+/// Uneven six-sided columns that fit together, worn on their top edges, each broken off where `f(x, z)` says; no wall is made where a neighbour hides it.
+priv fn nudge(x: f32, z: f32, s: f32) -> bloodshot.V3 { let k = 2.3 / s; v(x + 0.17 * s * sn(z * k * 1.31 + 1.7 * cs(x * k * 0.83)), 0.0, z + 0.17 * s * sn(x * k * 1.17 + 2.1 * cs(z * k * 0.71 + 1.0))) }
+priv fn slant(c: bloodshot.V3, e: bloodshot.V3, k: f32, y: f32, tx: f32, tz: f32) -> bloodshot.V3 { v(c.x + e.x * k, y + (e.x * tx + e.z * tz) * k, c.z + e.z * k) }
+priv fn causeway(mut m: bloodshot.Mesh3D, lo: bloodshot.V3, hi: bloodshot.V3, s: f32, jit: f32, joint: f32, gap: f32, f: (f32, f32) -> f32) {
+    let w = s * 1.7320508; let j0 = fl(lo.z / (1.5 * s)); let j1 = fl(hi.z / (1.5 * s)) + 1.0; let j = j0
+    while j <= j1 {
+        let odd = if ab(j - 2.0 * fl(j / 2.0)) > 0.5 { 0.5f32 } else { 0.0 }; let i = fl(lo.x / w)
+        while i <= hi.x / w + 1.0 {
+            let cx = (i + odd) * w; let cz = j * 1.5 * s; let id = h2(i * 2.0 + odd * 2.0, j, 3)
+            let raw = f(cx, cz)
+            if raw > -50.0 {
+                let top = raw + jit * (id - 0.5); let c = nudge(cx, cz, s); let tx = (h2(i * 2.0 + odd * 2.0, j, 7) - 0.5) * 0.30; let tz = (h2(i * 2.0 + odd * 2.0, j, 9) - 0.3) * 0.34
+                let ring: Vec<bloodshot.V3> = []; for k in 0..6 { let a = k.to_f32() * 1.0471976; let e = nudge(cx + sn(a) * s, cz + cs(a) * s, s); let d = e.sub(c); ring.push(d.mul((d.length() - gap) / d.length())) }
+                let mid = v(c.x, top - 0.03 * s, c.z); let jy = top - joint * (0.35 + 0.6 * id)
+                for k in 0..6 {
+                    let a = ring[k]; let b = ring[(k + 1) % 6]; let na = (k.to_f32() + 0.5) * 1.0471976; let nx = cx + sn(na) * w; let nz = cz + cs(na) * w
+                    let nr = f(nx, nz); let nj = fl(nz / (1.5 * s) + 0.5); let nodd = if ab(nj - 2.0 * fl(nj / 2.0)) > 0.5 { 0.5f32 } else { 0.0 }; let ni = fl(nx / w - nodd + 0.5)
+                    let nt = if nr > -50.0 { nr + jit * (h2(ni * 2.0 + nodd * 2.0, nj, 3) - 0.5) - 0.25 * s } else { lo.y }; let bot = mx(lo.y, nt)
+                    let t0 = slant(c, a, 1.0, top - 0.13 * s, tx, tz); let t1 = slant(c, b, 1.0, top - 0.13 * s, tx, tz); let u0 = slant(c, a, 0.80, top, tx, tz); let u1 = slant(c, b, 0.80, top, tx, tz)
+                    flat3(mut m, t0, t1, u1); flat3(mut m, t0, u1, u0); flat3(mut m, mid, u0, u1)
+                    if bot < top - 0.14 * s {
+                        let g0 = v(c.x + a.x, bot, c.z + a.z); let g1 = v(c.x + b.x, bot, c.z + b.z)
+                        if joint > 0.0 && jy > bot + 0.15 * s && jy < top - 0.35 * s {
+                            let r = 0.07 * s; let j0_ = v(c.x + a.x, jy - r, c.z + a.z); let j1_ = v(c.x + b.x, jy - r, c.z + b.z); let i0 = v(c.x + a.x * 0.91, jy, c.z + a.z * 0.91); let i1 = v(c.x + b.x * 0.91, jy, c.z + b.z * 0.91); let k0 = v(c.x + a.x * 0.985, jy + r, c.z + a.z * 0.985); let k1 = v(c.x + b.x * 0.985, jy + r, c.z + b.z * 0.985)
+                            flat3(mut m, g0, g1, j1_); flat3(mut m, g0, j1_, j0_); flat3(mut m, j0_, j1_, i1); flat3(mut m, j0_, i1, i0); flat3(mut m, i0, i1, k1); flat3(mut m, i0, k1, k0); flat3(mut m, k0, k1, t1); flat3(mut m, k0, t1, t0)
+                        } else { flat3(mut m, g0, g1, t1); flat3(mut m, g0, t1, t0) }
+                    }
+                }
+            }
+            i += 1.0
+        }
+        j += 1.0
+    }
+}
+/// Column paint: pale worn tops, darker down the sides, each column its own shade.
+priv fn column_dye(q: bloodshot.V3, n: bloodshot.V3, tall: f32, s: f32) -> u32 {
+    let e = q.sub(n.mul(0.3 * s)); let id = h2(fl(e.x / (s * 1.4)), fl(e.z / (s * 1.4)), 21)
+    let c = mixed(0x46423F, 0x6A635B, id); c = mixed(c, 0x7A5A44, 0.40 * ramp(0.6, 0.9, fuzz(q, 1.1 / s))); c = mixed(c, 0xB0A898, 0.75 * ramp(0.5, 0.95, n.y)); c = mixed(c, 0x232326, 0.80 * ramp(0.38 * tall, 0.0, q.y)); let l = fuzz(q, 2.4 / s); if l > 0.62 && n.y > 0.2 { c = mixed(c, 0xC7923C, 0.6) }; ink(c, 0.88)
+}
+
+// ------------------------------------------------------------------ the rocks
+/// A block of bedded basalt with a slab fallen off it.
+pub fn rock1() -> Model {
+    let m = Model { name: "rock1" }; let f = Crag { seed: 3, mid: v(-0.08, 0.42, -0.05), half: v(0.86, 0.86, 0.68), bed: 0.23, proud: 0.060, tipx: 0.20, tipz: -0.10, cuts: 13, chop: 0.60, joint: 0.62 }
+    m.dyed("root", "basalt", hew(f, v(-1.15, -0.55, -1.0), v(1.05, 1.50, 0.95), 0.045, 1500u64, 32.0), |q, n| crag_dye(f, q, n))
+    let g = Crag { seed: 8, mid: v(0.0, 0.0, 0.0), half: v(0.34, 0.13, 0.26), bed: 0.10, proud: 0.022, tipx: 0.1, tipz: 0.0, cuts: 11, chop: 0.62, joint: 0.30 }; let s = hew(g, v(-0.42, -0.2, -0.34), v(0.42, 0.2, 0.34), 0.028, 260u64, 32.0); let o = mesh(); put(mut o, s, turn(v(0.3, 0.2, 1.0).unit(), -24.0, v(0.86, 0.10, 0.46)))
+    m.dyed("root", "basalt", move o, |q, n| weather(q, n, 0.5, 0.5, 0.0, 0.5)); m
+}
+/// A clump of columns, snapped off at different heights and leaning together.
+pub fn rock2() -> Model {
+    let m = Model { name: "rock2" }; let c = mesh(); causeway(mut c, v(-1.2, -0.5, -1.0), v(1.2, 2.0, 1.0), 0.235, 0.42, 0.55, 0.0, |x, z| { let r = v(x / 1.02, 0.0, z / 0.80).length(); if r > 1.0 { -99.0 } else { 1.62 - 1.35 * ramp(0.15, 1.0, v((x + 0.28) / 1.3, 0.0, (z + 0.22) / 1.0).length()) } })
+    let b = bend(c, 20.0, |q| v(q.x + 0.16 * q.y + 0.05 * q.y * q.y, q.y, q.z - 0.05 * q.y)); m.dyed("root", "basalt", move b, |q, n| column_dye(q, n, 1.6, 0.235))
+    let f = Crag { seed: 21, mid: v(0.0, 0.0, 0.0), half: v(0.22, 0.17, 0.42), bed: 0.12, proud: 0.018, tipx: 0.0, tipz: 0.05, cuts: 10, chop: 0.66, joint: 0.34 }; let k = hew(f, v(-0.3, -0.26, -0.5), v(0.3, 0.26, 0.5), 0.030, 220u64, 32.0); let o = mesh(); put(mut o, k, turn(v(0.1, 1.0, 0.15).unit(), 58.0, v(0.62, 0.10, 0.82))); put(mut o, k, bloodshot.Transform3D { x: v(0.1, 0.35, 0.45), y: v(0.1, 0.45, -0.38), z: v(-0.55, 0.08, 0.06), origin: v(-0.95, 0.06, 0.55) })
+    m.dyed("root", "basalt", move o, |q, n| weather(q, n, 0.5, 0.5, 0.0, 0.5)); m
+}
+/// A long flat ledge split in two, with a leaning slab.
+pub fn rock3() -> Model {
+    let m = Model { name: "rock3" }; let f = Crag { seed: 12, mid: v(-0.45, 0.24, 0.0), half: v(0.78, 0.64, 0.74), bed: 0.17, proud: 0.055, tipx: -0.22, tipz: 0.16, cuts: 13, chop: 0.62, joint: 0.70 }
+    m.dyed("root", "basalt", hew(f, v(-1.4, -0.5, -0.95), v(0.5, 1.05, 0.95), 0.042, 1050u64, 32.0), |q, n| crag_dye(f, q, n))
+    let g = Crag { seed: 30, mid: v(0.82, 0.10, -0.10), half: v(0.44, 0.40, 0.56), bed: 0.15, proud: 0.040, tipx: 0.38, tipz: 0.05, cuts: 12, chop: 0.62, joint: 0.5 }
+    m.dyed("root", "basalt", hew(g, v(0.2, -0.45, -0.95), v(1.5, 0.75, 0.75), 0.038, 620u64, 32.0), |q, n| crag_dye(g, q, n)); m
+}
+/// A sea stack: a column of old cliff with a waist the waves have eaten, columns in its belly and grass on its hat.
+@derive(Copy)
+pub struct Stack { pub grass: bool }
+priv fn stack_top(q: bloodshot.V3) -> f32 { 5.72 + 0.16 * q.x - 0.10 * q.z + 0.10 * fuzz(q, 1.7) }
+priv fn stack_flute(q: bloodshot.V3) -> (f32, f32) { let a = std.f32.atan2(q.x, q.z) + 0.10 * sn(q.y * 1.3); let t = a * 17.0 / 6.2831853 + 40.0; let k = fl(t); let u = t - k; (h1(k + 0.0, 71 + fl((q.y + 3.0 * h1(k, 5)) / 1.35).to_u64()), ab(u - 0.5) * 2.0) }
+impl bloodshot.SdfField for Stack {
+    fn dist(f: Stack, q: bloodshot.V3) -> f32 {
+        let y = q.y; let r = 1.62 - 0.55 * ramp(-0.4, 0.55, y) + 0.32 * ramp(0.75, 1.7, y) - 0.30 * ramp(2.4, 4.2, y) + 0.16 * ramp(4.0, 4.6, y) - 0.14 * ramp(5.1, 5.8, y); let p = v(q.x - 0.10 * sn(y * 0.8), 0.0, q.z / 0.86)
+        let d = p.length() - r; let soft = if f.grass { 0.30f32 } else { 0.05 }; for i in 0..7 { let a = i.to_f32() * 0.8976 + 0.5 * rnd(i + 70); let w = v(sn(a), 0.10 * (rnd(i + 80) - 0.5), cs(a)); d = cut(d, v(p.x, y - 3.0, p.z).dot(w) - r * (0.80 + 0.12 * rnd(i + 90)), soft) }
+        if !f.grass { d = un(d, cut(v(q.x - 0.98, 0.0, q.z + 0.30).length() - 0.90 + 0.30 * ramp(0.0, 2.6, y), y - 2.75 + 0.35 * q.x + 0.25 * fuzz(q, 3.0), 0.06), 0.10) }
+        if f.grass { d = cut(d, y - stack_top(q), 0.20) - 0.11 - 0.055 * fuzz(q, 5.0) - 0.035 * fuzz(q, 11.0); let hem = 5.22 + 0.30 * fuzz(q, 2.9) + 0.14 * fuzz(q, 7.0); return cut(d, hem - y, 0.10) }
+        let (o, g) = beds(y - 0.12 * q.x + 0.06 * q.z, 0.42, 19); let (co, ce) = stack_flute(q); let belly = ramp(1.2, 1.7, y) * ramp(4.35, 3.9, y); let bed = 1.0 - belly
+        d = d + bed * (0.17 * (1.0 - o) + 0.10 * g) + belly * (0.16 * (1.0 - co) + 0.17 * ce * ce * ce) + 0.035 * fuzz(q, 2.7) + 0.015 * fuzz(q, 8.0)
+        d = cut(d, y - stack_top(q), 0.10); d = cut(d, -ell(q, v(0.95, 0.55, 0.75), v(0.75, 0.55, 0.75)), 0.12); d = un(d, rbox(q, v(-1.45, 0.0, 0.85), v(0.42, 0.42, 0.36), 0.08) + 0.05 * fuzz(q, 4.0), 0.04); d = un(d, rbox(q, v(1.35, -0.05, -0.75), v(0.38, 0.34, 0.42), 0.08) + 0.05 * fuzz(q, 4.4), 0.04)
+        d
+    }
+}
+pub fn stack() -> Model {
+    let m = Model { name: "stack" }; m.dyed("root", "basalt", hew(Stack { grass: false }, v(-2.1, -0.5, -1.8), v(2.0, 6.1, 1.8), 0.075, 3200u64, 34.0), |q, n| {
+        let (o, g) = beds(q.y - 0.12 * q.x + 0.06 * q.z, 0.42, 19); let (co, ce) = stack_flute(q); let belly = ramp(1.2, 1.7, q.y) * ramp(4.35, 3.9, q.y); let c = mixed(0x57514A, 0x857C70, mix2(o, co, belly)); c = mixed(c, 0x7A5644, 0.5 * ramp(0.4, 0.8, fuzz(q, 1.2))); c = mixed(c, 0x201F22, 0.8 * mix2(g, ce * ce * ce, belly)); c = mixed(c, 0xB4AC9C, 0.6 * ramp(0.4, 0.9, n.y))
+        c = mixed(c, 0x2B2C2C, 0.75 * ramp(1.0, 0.5, q.y)); c = mixed(c, 0x3E4A34, 0.55 * ramp(0.55, 0.1, q.y) * ramp(-0.3, 0.4, fuzz(q, 4.0))); let w = fuzz(v(q.x, q.y * 0.25, q.z), 7.0); if q.y > 3.6 && q.y < 5.3 && w > 0.5 { c = mixed(c, 0xE6E2D6, 0.75 * ramp(0.5, 0.65, w)) }; worn(c, relief(Stack { grass: false }, q, n, 0.10)) })
+    m.dyed("root", "moss", carve(Stack { grass: true }, v(-1.7, 4.6, -1.6), v(1.8, 6.4, 1.6), 0.070, 700u64), |q, n| ink(mixed(mixed(0x35521F, 0x86A83C, ramp(-0.2, 0.8, n.y)), 0xC6B650, 0.6 * ramp(0.2, 0.7, fuzz(q, 5.0))), 0.9))
+    let g = mesh(); for i in 0..34 { let a = i.to_f32() * 2.4; let r = 0.95 * std.f32.sqrt((i.to_f32() + 0.3) / 34.0); let b = v(sn(a) * r + 0.03, 0.0, cs(a) * r * 0.86); blade(mut g, v(b.x, stack_top(b) + 0.03, b.z), v(sn(a) * 0.5 + 0.35, 1.0, cs(a) * 0.4).unit(), 0.22 + 0.18 * rnd(i), 0.045) }; m.dyed("root", "grass", move g, |q, n| ink(mixed(0x4E7428, 0xD2C468, ramp(5.75, 6.15, q.y)), 0.9)); m
+}
+priv fn mix2(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+/// One blade of grass, seen from both sides.
+priv fn blade(mut m: bloodshot.Mesh3D, b: bloodshot.V3, d: bloodshot.V3, l: f32, w: f32) {
+    let s = d.cross(v(0.3, 0.1, 0.9)).unit().mul(w * 0.5); let k = b.add(d.mul(l * 0.5)); let t = b.add(d.mul(l)).add(v(d.x * l * 0.3, -l * 0.10, d.z * l * 0.3)); let n = v(d.x * 0.4, 1.0, d.z * 0.4).unit()
+    let u = s.mul(0.8); let o = s.cross(d).unit().mul(0.010); smooth3(mut m, b.sub(s), b.add(s), k.add(u), n, n, n); smooth3(mut m, b.sub(s), k.add(u), k.sub(u), n, n, n); smooth3(mut m, k.sub(u), k.add(u), t, n, n, n)
+    smooth3(mut m, b.sub(s).sub(o), k.add(u).sub(o), b.add(s).sub(o), n, n, n); smooth3(mut m, b.sub(s).sub(o), k.sub(u).sub(o), k.add(u).sub(o), n, n, n); smooth3(mut m, k.sub(u).sub(o), t, k.add(u).sub(o), n, n, n)
+}
+
+/// Pillow lava: toes of lava that froze as they squeezed out, one lying in the lap of the next.
+@derive(Copy)
+pub struct Pillow { pub z: f32 }
+priv const PIL: [[f32; 7]; 12] = [ // where, how long wide and high, which way
+    [-0.62, 0.22, 0.42, 0.62, 0.40, 0.34, 0.3], [0.30, 0.20, 0.62, 0.55, 0.44, 0.32, -0.4], [1.02, 0.16, 0.22, 0.50, 0.38, 0.29, 1.0], [-1.12, 0.14, -0.10, 0.46, 0.38, 0.27, 1.5], [0.10, 0.52, 0.10, 0.70, 0.46, 0.36, 0.6], [-0.42, 0.62, -0.30, 0.60, 0.42, 0.34, 1.9], [0.72, 0.50, -0.38, 0.62, 0.42, 0.33, 2.4], [0.12, 0.94, -0.24, 0.56, 0.42, 0.32, 0.2], [-0.62, 0.16, -0.82, 0.55, 0.42, 0.30, 0.9], [0.42, 0.16, -0.92, 0.60, 0.42, 0.30, 2.0], [-0.30, 0.06, 0.98, 0.34, 0.28, 0.19, 0.1], [0.86, 0.05, 0.78, 0.32, 0.27, 0.18, 0.8]]
+/// Distance, distance to the next one (the seam), and where on the pillow.
+priv fn pillow_at(q: bloodshot.V3) -> (f32, f32, bloodshot.V3, f32) {
+    let a = 9.0f32; let b = 9.0f32; let at_ = q; let id = 0.0f32
+    for i in 0..12 { let r = PIL[i]; let c = cs(r[6]); let s = sn(r[6]); let d = q.sub(v(r[0], r[1], r[2])); let l = v(d.x * c + d.z * s, d.y + 0.18 * d.x * d.x, d.z * c - d.x * s); let e = ell(l, v(0.0, 0.0, 0.0), v(r[3], r[5], r[4])); if e < a { b = a; a = e; at_ = v(l.x / r[3], l.y / r[5], l.z / r[4]); id = i.to_f32() } else if e < b { b = e } }
+    (a, b, at_, id)
+}
+priv fn pillow_crack(l: bloodshot.V3, id: f32) -> f32 { let long = mx(0.0, 1.0 - ab(l.z - 0.22 * sn(l.x * 3.4 + id * 2.0)) / 0.13) * ramp(0.98, 0.70, ab(l.x)); let side = mx(0.0, 1.0 - ab(l.x - 0.5 * sn(id * 1.7) - 0.15 * sn(l.z * 5.0)) / 0.09) * ramp(0.95, 0.6, ab(l.z)); mx(long, side) * ramp(-0.1, 0.35, l.y) }
+impl bloodshot.SdfField for Pillow { fn dist(f: Pillow, q: bloodshot.V3) -> f32 { let (a, b, l, id) = pillow_at(q); un(a, b, 0.020) + 0.055 * pillow_crack(l, id) - 0.030 * ab(sn(l.x * 5.2 + id + 0.9 * l.z * l.z)) * ramp(1.0, 0.6, ab(l.x)) + 0.012 * fuzz(q, 5.0) } }
+pub fn pillow() -> Model {
+    let m = Model { name: "pillow" }; m.dyed("root", "basalt", carve(Pillow { z: 0.0 }, v(-1.7, -0.45, -1.5), v(1.7, 1.42, 1.4), 0.045, 3700u64), |q, n| { let (a, b, l, id) = pillow_at(q); let c = mixed(0x3E3C40, 0x5E5854, rnd(id.to_u64() + 60)); c = mixed(c, 0x8E8678, 0.60 * ramp(0.35, 1.0, n.y)); c = mixed(c, 0x9A5B34, 0.55 * ramp(0.45, 0.8, fuzz(q, 3.4))); c = mixed(c, 0xA59C8C, 0.5 * ramp(0.75, 1.0, ab(sn(l.x * 5.2 + id + 0.9 * l.z * l.z))) * ramp(0.0, 0.7, n.y)); c = mixed(c, 0x141418, 0.90 * mx(ramp(0.17, 0.05, b - a), pillow_crack(l, id))); c = mixed(c, 0xB4783A, 0.85 * ramp(0.055, 0.02, b - a)); c = mixed(c, 0x232428, 0.7 * ramp(0.22, -0.05, q.y)); ink(c, 0.9) }); m
+}
+
+// ------------------------------------------------------------------ glass and crystals
+/// A six or five sided splinter with a slanted tip, every edge ground a little.
+priv fn splinter(mut m: bloodshot.Mesh3D, foot: bloodshot.V3, dir: bloodshot.V3, l: f32, r: f32, sides: u64, seed: u64, blunt: f32, edge: f32, flat: f32) {
+    let c = bloodshot.Cleave3D.prism(r, l, sides); for i in 0..3 { let a = (i.to_f32() + 0.7 * rnd(seed + i)) * 2.0944 + rnd(seed) * 6.0; let w = v(sn(a), blunt * (0.7 + 0.7 * rnd(seed + i + 5)), cs(a)); let tip = v((rnd(seed + 11) - 0.5) * r * 0.7, l * 0.5 - 0.02 * l, (rnd(seed + 12) - 0.5) * r * 0.7); c.clip(w, tip.dot(w.unit())) }
+    for i in 0..2 { let a = rnd(seed + 20 + i) * 6.283; let w = v(sn(a), 0.10 + 0.12 * rnd(seed + i), cs(a)); c.clip(w, r * (0.70 + 0.2 * rnd(seed + 30 + i))) }
+    let o = mesh(); c.append_to(at(0.0, l * 0.5, 0.0), mut o, 1.0); let b = o.beveled(bloodshot.BevelOptions { width: edge, segments: 1u32, angle_deg: 24.0 }); let t = bloodshot.Transform3D.align_y(foot, dir); let g = rnd(seed + 40) * 3.14; let f = bloodshot.Transform3D { x: v(cs(g), 0.0, sn(g)), y: v(0.0, 1.0, 0.0), z: v(-sn(g) * flat, 0.0, cs(g) * flat), origin: v(0.0, 0.0, 0.0) }; put(mut m, b, t.compose(f))
+}
+pub fn shards() -> Model {
+    let m = Model { name: "shards" }; let o = mesh()
+    for (x, z, dx, dz, l, r, n) in [(0.0f32, 0.0f32, 0.05f32, 0.02f32, 2.05f32, 0.31f32, 5u64), (0.26, 0.10, 0.42, 0.10, 1.35, 0.20, 5), (-0.24, 0.08, -0.36, 0.14, 1.52, 0.20, 5), (0.06, 0.28, 0.12, 0.62, 1.00, 0.17, 6), (-0.05, -0.26, -0.10, -0.50, 1.30, 0.19, 5), (0.38, -0.18, 0.80, -0.35, 0.92, 0.145, 5), (-0.42, -0.12, -0.90, -0.20, 0.86, 0.14, 6), (-0.30, 0.34, -0.62, 0.72, 0.70, 0.12, 5), (0.42, 0.36, 0.70, 0.66, 0.60, 0.11, 5), (0.20, -0.42, 0.36, -0.95, 0.62, 0.11, 5)] { splinter(mut o, v(x, -0.30, z), v(dx, 1.0, dz).unit(), l + 0.25, r, n, (x * 50.0 + 100.0).to_u64() + (z * 70.0 + 100.0).to_u64() * 3, 0.34, 0.012, 0.58) }
+    for i in 0..7 { let a = i.to_f32() * 2.4 + 0.5; let r = 0.62 + 0.22 * rnd(i + 4); splinter(mut o, v(sn(a) * r, -0.02, cs(a) * r), v(sn(a * 3.0), 0.35, cs(a * 2.0)).unit(), 0.22 + 0.12 * rnd(i), 0.07, 5, i * 9 + 300, 0.5, 0.007, 0.6) }
+    m.dyed("root", "obsidian", move o, |q, n| ink(mixed(mixed(0x0E0C12, 0x2A2433, ramp(0.0, 1.9, q.y)), 0x5A3B2C, 0.7 * ramp(0.5, 0.9, sn(q.y * 9.0 + 3.0 * fuzz(q, 3.0)))), 0.80))
+    let f = Crag { seed: 44, mid: v(0.0, -0.10, 0.0), half: v(0.74, 0.26, 0.68), bed: 0.10, proud: 0.030, tipx: 0.0, tipz: 0.0, cuts: 14, chop: 0.62, joint: 0.4 }; m.dyed("root", "basalt", hew(f, v(-0.9, -0.42, -0.85), v(0.9, 0.30, 0.85), 0.042, 420u64, 32.0), |q, n| crag_dye(f, q, n)); m
+}
+pub fn olivine_cluster() -> Model {
+    let m = Model { name: "olivine_cluster" }; let o = mesh()
+    for i in 0..15 { let a = i.to_f32() * 2.4 + 0.3; let k = i.to_f32() / 15.0; let r = 0.40 * std.f32.sqrt(k); let h = 0.60 - 0.36 * k + 0.12 * rnd(i + 2); splinter(mut o, v(sn(a) * r, 0.02 - 0.12 * k, cs(a) * r), v(sn(a) * k * 1.0, 1.0, cs(a) * k * 1.0).unit(), h, 0.155 - 0.060 * k + 0.02 * rnd(i), 6, i * 23 + 7, 0.62, 0.012, 0.86) }
+    m.dyed("root", "olivine", move o, |q, n| ink(mixed(mixed(0x2C5410, 0x9FC93C, ramp(0.05, 0.62, q.y)), 0xE9F2A0, 0.6 * ramp(0.35, 0.8, fuzz(q, 7.0))), 0.75))
+    let f = Crag { seed: 51, mid: v(0.0, 0.0, 0.0), half: v(0.66, 0.28, 0.60), bed: 0.12, proud: 0.034, tipx: 0.12, tipz: 0.05, cuts: 14, chop: 0.60, joint: 0.42 }; m.dyed("root", "basalt", hew(f, v(-0.8, -0.42, -0.75), v(0.8, 0.40, 0.75), 0.040, 520u64, 32.0), |q, n| crag_dye(f, q, n)); m
+}
+/// Pumice: more hole than stone, so it floats. The waterline is y = 0.
+@derive(Copy)
+pub struct Pumice { pub z: f32 }
+priv fn pumice_hole(q: bloodshot.V3) -> f32 { let d = 9.0f32; for i in 0..60 { let w = orb(i, 60).add(stray(i + 200).mul(0.22)).unit(); let r = 0.040 + 0.120 * rnd(i + 11) * rnd(i + 12); let c = v(w.x * 0.73, 0.06 + w.y * 0.285, w.z * 0.56); d = mn(d, ell(q, c, v(r * 1.35, r * 0.9, r * 1.1))) }; d }
+impl bloodshot.SdfField for Pumice { fn dist(f: Pumice, q: bloodshot.V3) -> f32 { let d = rbox(q, v(0.0, 0.06, 0.0), v(0.76, 0.27, 0.58), 0.16); for i in 0..12 { let w = orb(i, 12).add(stray(i + 31).mul(0.5)).unit(); d = cut(d, q.dot(w) - (ab(w.x) * 0.76 + ab(w.y) * 0.30 + ab(w.z) * 0.58) * (0.66 + 0.16 * rnd(i + 90)), 0.05) }; d += 0.022 * fuzz(q, 6.0) + 0.008 * fuzz(q, 21.0); cut(d, -pumice_hole(q), 0.014) } }
+pub fn pumice() -> Model { let m = Model { name: "pumice" }; m.dyed("root", "rock", hew(Pumice { z: 0.0 }, v(-0.95, -0.35, -0.75), v(0.95, 0.48, 0.75), 0.023, 3100u64, 42.0), |q, n| { let h = pumice_hole(q); let c = mixed(0xB9AFA0, 0xE4DCCB, 0.5 + 0.5 * fuzz(q, 5.0)); c = mixed(c, 0xF2ECDD, 0.5 * ramp(0.4, 1.0, n.y)); c = mixed(c, 0x5C5148, 0.80 * ramp(0.006, -0.02, h) * ramp(0.0, 0.02, bloodshot.sdf_round_box(q.sub(v(0.0, 0.06, 0.0)), v(0.6, 0.11, 0.42), 0.16) * -1.0 + 0.05)); c = mixed(c, 0x7E8468, 0.65 * ramp(0.02, -0.10, q.y)); ink(c, 0.92) })
+    let f = Pumice { z: 0.0 }; let d = mesh(); for i in 0..150 { let w = orb(i, 150).add(stray(i + 900).mul(0.15)).unit(); let q = v(w.x * 1.3, 0.06 + w.y * 0.75, w.z * 1.1); let t = 0.0f32; for k in 0..60 { let e = f.dist(q); if e < 0.002 || t > 1.4 { break }; q = q.sub(w.mul(e * 0.7)); t += e * 0.7 }; if t > 1.4 || pumice_hole(q) < 0.035 || q.y < -0.10 { continue }
+        let h = 0.012; let n = v(f.dist(q.add(v(h, 0.0, 0.0))) - f.dist(q.sub(v(h, 0.0, 0.0))), f.dist(q.add(v(0.0, h, 0.0))) - f.dist(q.sub(v(0.0, h, 0.0))), f.dist(q.add(v(0.0, 0.0, h))) - f.dist(q.sub(v(0.0, 0.0, h)))).unit(); let a = n.cross(v(0.31, 0.2, 0.93)).unit(); let b = n.cross(a); let r = 0.011 + 0.020 * rnd(i + 5); let c = q.add(n.mul(0.004)); for k in 0..6 { let g = k.to_f32() * 1.0472; let e = g + 1.0472; flat3(mut d, c, c.add(a.mul(cs(g) * r * 1.4)).add(b.mul(sn(g) * r)), c.add(a.mul(cs(e) * r * 1.4)).add(b.mul(sn(e) * r))) } }
+    m.dyed("root", "rock", move d, |q, n| ink(0x5E5247, 0.9)); m }
+/// A lava bomb: the crust has set and split like a loaf, and the inside has not heard yet.
+@derive(Copy)
+pub struct Bomb { pub z: f32 }
+priv const BOMB: f32 = 0.50
+priv fn bomb_seam(q: bloodshot.V3) -> f32 { let w = q.add(v(0.05 * sn(q.y * 11.0), 0.05 * sn(q.z * 12.0), 0.05 * sn(q.x * 10.0))).unit(); let a = 9.0f32; let b = 9.0f32; for i in 0..22 { let e = w.sub(orb(i, 22).add(stray(i + 77).mul(0.30)).unit()).length(); if e < a { b = a; a = e } else if e < b { b = e } }; b - a }
+priv fn bomb_shape(q: bloodshot.V3) -> f32 { un(ell(q, v(0.0, 0.0, 0.0), v(0.52, 0.44, 0.46)), un(cap(q, v(0.36, 0.05, 0.0), v(0.76, 0.17, 0.05), 0.20, 0.035), cap(q, v(-0.36, -0.04, 0.0), v(-0.72, -0.15, -0.06), 0.20, 0.045), 0.02), 0.13) }
+impl bloodshot.SdfField for Bomb { fn dist(f: Bomb, q: bloodshot.V3) -> f32 { let s = bomb_seam(q); let k = ramp(0.72, 0.50, ab(q.x)); let puff = ramp(0.0, 0.30, s); bomb_shape(q) - 0.030 * puff + 0.125 * k * ramp(0.095, 0.02, s) + 0.010 * fuzz(q, 11.0) + 0.012 * (1.0 - k) * sn(std.f32.atan2(q.y, q.z) * 5.0 + q.x * 14.0) } }
+// pivot spin 0 0.5 0
+pub fn bomb() -> Model {
+    let m = Model { name: "bomb" }; let c = carve(Bomb { z: 0.0 }, v(-0.86, -0.56, -0.58), v(0.90, 0.56, 0.58), 0.026, 2500u64).creased_normals(40.0); let o = mesh(); put(mut o, c, at(0.0, BOMB, 0.0)); m.dyed("spin", "basalt", move o, |q, n| { let l = q.sub(v(0.0, BOMB, 0.0)); let s = bomb_seam(l); let k = ramp(0.72, 0.50, ab(l.x)); let c = mixed(0x2B282A, 0x544C47, 0.5 + 0.5 * fuzz(l, 6.0)); c = mixed(c, 0x7A7068, 0.6 * ramp(0.2, 0.42, s)); c = mixed(c, 0xE2571A, 0.95 * k * ramp(0.10, 0.03, s)); c = mixed(c, 0x7A2A12, 0.6 * k * ramp(0.15, 0.09, s) * ramp(0.05, 0.10, s)); ink(c, 0.92) })
+    let g = mesh(); put(mut g, bend(bloodshot.Mesh3D.icosphere(1.0, 2u32), 80.0, |q| v(q.x * 0.462, BOMB + q.y * 0.382, q.z * 0.402)), at(0.0, 0.0, 0.0)); m.dyed("spin", "magma", move g, |q, n| ink(mixed(0xFF6A14, 0xFFD060, 0.5 + 0.5 * fuzz(q, 7.0)), 0.6)); m
+}
+/// A boulder that has sat still long enough to be upholstered.
+@derive(Copy)
+pub struct Mossy { pub moss: bool }
+priv const CUSHION: Crag = Crag { seed: 17, mid: bloodshot.V3 { x: 0.0, y: 0.50, z: 0.0 }, half: bloodshot.V3 { x: 1.05, y: 0.92, z: 0.86 }, bed: 0.30, proud: 0.0, tipx: -0.16, tipz: 0.12, cuts: 14, chop: 0.58, joint: 0.8, soft: 0.22 }
+priv const MOSSY: Crag = Crag { seed: 17, mid: bloodshot.V3 { x: 0.0, y: 0.50, z: 0.0 }, half: bloodshot.V3 { x: 1.05, y: 0.92, z: 0.86 }, bed: 0.30, proud: 0.050, tipx: -0.16, tipz: 0.12, cuts: 14, chop: 0.58, joint: 0.8 }
+impl bloodshot.SdfField for Mossy { fn dist(f: Mossy, q: bloodshot.V3) -> f32 { let u = CUSHION.dist(q); let hem = 0.80 + 0.30 * fuzz(q, 2.3) + 0.13 * fuzz(q, 6.0) - 0.10 * q.x; cut(u - 0.060 - 0.050 * fuzz(q, 5.0) - 0.028 * fuzz(q, 12.0), hem - q.y, 0.11) } }
+pub fn boulder_moss() -> Model {
+    let m = Model { name: "boulder_moss" }; m.dyed("root", "basalt", hew(MOSSY, v(-1.3, -0.5, -1.1), v(1.3, 1.6, 1.1), 0.052, 1250u64, 32.0), |q, n| crag_dye(MOSSY, q, n))
+    m.dyed("root", "moss", carve(Mossy { moss: true }, v(-1.4, 0.2, -1.2), v(1.4, 1.75, 1.2), 0.050, 1250u64), |q, n| ink(mixed(mixed(0x243F18, 0x7FA63A, ramp(-0.5, 0.6, relief(Mossy { moss: true }, q, n, 0.09) + 0.5 * n.y - 0.2)), 0xC4CC5A, 0.65 * ramp(0.35, 0.8, fuzz(q, 6.5))), 0.92))
+    let g = mesh(); for i in 0..26 { let a = i.to_f32() * 2.4; let r = 0.95 + 0.22 * rnd(i + 5); let o = v(sn(a), 0.0, cs(a) * 0.86); let b = if i % 2 == 0 { drop(Mossy { moss: true }, sn(a) * 0.45 * rnd(i), cs(a) * 0.4 * rnd(i + 3)) } else { v(o.x * r * 0.92, -0.06, o.z * r * 0.92) }; blade(mut g, b, v(o.x * 0.6 + 0.2 * rnd(i), 1.0, o.z * 0.6).unit(), 0.20 + 0.20 * rnd(i + 8), 0.040) }; m.dyed("root", "grass", move g, |q, n| ink(0xA9BE52, 0.6)); m
+}
+/// Lands a point on a field from above.
+priv fn drop<F: bloodshot.SdfField>(f: F, x: f32, z: f32) -> bloodshot.V3 { let y = 6.0f32; for i in 0..80 { let d = f.dist(v(x, y, z)); if d < 0.004 { break }; y -= d * 0.7 }; v(x, y, z) }
+
+// ------------------------------------------------------------------ the deep
+/// A black smoker: chimneys of metal and salt that grew upwards one breath at a time.
+@derive(Copy)
+pub struct Smoker { pub z: f32 }
+priv fn smoke_line(y: f32) -> bloodshot.V3 { v(0.10 * sn(y * 1.1) - 0.03, y, 0.08 * cs(y * 0.9)) }
+priv fn spire(q: bloodshot.V3, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, s: f32) -> f32 { let h = mx(0.0, mn(1.0, (q.y - a.y) / (b.y - a.y))); let bead = ab(sn(q.y * 4.2 + s + 0.6 * sn(q.y * 1.7))); cap(q, a, b, r0, r1) - 0.07 * bead * (1.0 - 0.5 * h) }
+impl bloodshot.SdfField for Smoker {
+    fn dist(f: Smoker, q: bloodshot.V3) -> f32 {
+        let c = smoke_line(q.y); let w = v(q.x - c.x, q.y, q.z - c.z); let ang = std.f32.atan2(w.x, w.z)
+        let d = spire(w, v(0.0, -0.5, 0.0), v(0.0, 4.55, 0.0), 0.78, 0.36, 0.0); let rib = 0.05 * sn(ang * 7.0 + 1.6 * sn(q.y * 1.6)) + 0.03 * sn(ang * 13.0 - q.y * 2.0); d += rib * ramp(5.0, 2.0, q.y)
+        for (y, r, a) in [(1.35f32, 0.92f32, 0.4f32), (2.45, 0.76, 2.6), (3.35, 0.62, 4.6)] { let s = v(q.x - c.x - 0.16 * sn(a), q.y - y - 0.06 * sn(ang * 3.0), q.z - c.z - 0.16 * cs(a)); d = un(d, ell(s, v(0.0, 0.0, 0.0), v(r, 0.13, r * 0.92)), 0.10) }
+        d = un(d, spire(q, v(0.92, -0.5, 0.25), v(0.98, 2.35, 0.32), 0.44, 0.17, 1.0), 0.16); d = un(d, spire(q, v(-0.78, -0.5, 0.42), v(-0.98, 1.65, 0.55), 0.40, 0.15, 2.0), 0.16); d = un(d, spire(q, v(0.15, -0.5, -0.85), v(0.12, 1.95, -1.02), 0.42, 0.15, 3.0), 0.16); d = un(d, spire(q, v(0.35, -0.5, 0.98), v(0.44, 0.78, 1.10), 0.32, 0.12, 4.0), 0.12)
+        d = un(d, ell(q, v(0.05, -0.18, 0.05), v(1.62, 0.55, 1.50)), 0.30); d += 0.045 * fuzz(q, 4.6) + 0.022 * fuzz(q, 11.0)
+        d = cut(d, q.y - 4.92 - 0.10 * sn(ang * 3.0 + 1.0) - 0.05 * sn(ang * 7.0), 0.04); d = cut(d, -cap(w, v(0.0, 4.35, 0.0), v(0.0, 5.6, 0.0), 0.25, 0.36), 0.04)
+        for (x, y, z) in [(0.98f32, 2.52f32, 0.32f32), (-0.98, 1.80, 0.55), (0.12, 2.10, -1.02)] { d = cut(d, -cap(q, v(x, y - 0.22, z), v(x, y + 0.4, z), 0.07, 0.13), 0.03) }
+        d
+    }
+}
+pub fn smoker() -> Model {
+    let m = Model { name: "smoker" }; m.dyed("root", "rock", hew(Smoker { z: 0.0 }, v(-1.8, -0.5, -1.75), v(1.85, 5.3, 1.75), 0.066, 4300u64, 48.0), |q, n| { let c = mixed(0x2C292C, 0x564C46, 0.5 + 0.5 * fuzz(q, 3.0)); let r = fuzz(v(q.x, q.y * 0.45, q.z).add(v(1.0, 2.0, 0.0)), 3.6); c = mixed(c, 0xB0622A, 0.75 * ramp(0.25, 0.65, r)); c = mixed(c, 0xD9A83E, 0.75 * ramp(0.35, 0.75, fuzz(q, 5.2)) * ramp(-0.2, 0.6, n.y)); c = mixed(c, 0xDAD2C0, 0.70 * ramp(0.55, 0.9, n.y) * ramp(-0.1, 0.5, fuzz(q, 4.2))); c = mixed(c, 0x18161A, 0.55 * ramp(-0.1, -0.7, n.y)); let l = relief(Smoker { z: 0.0 }, q, n, 0.11); c = if l > 0.0 { mixed(c, 0xC9B48E, 0.45 * ramp(0.2, 0.9, l)) } else { mixed(c, 0x100E12, 0.75 * ramp(-0.1, -0.7, l)) }; c = mixed(c, 0xF07A2C, 0.85 * ramp(4.45, 4.92, q.y + 0.10 * fuzz(q, 6.0))); ink(c, 0.92) })
+    let g = mesh(); let t = smoke_line(4.6); put(mut g, lathe([p(0.0, 4.82), p(0.12, 4.81), p(0.22, 4.77), p(0.31, 4.66), p(0.31, 4.40)], 18u32), at(t.x, 0.0, t.z)); for (x, y, z) in [(0.98f32, 2.40f32, 0.32f32), (-0.98, 1.68, 0.55), (0.12, 1.98, -1.02)] { put(mut g, lathe([p(0.0, 0.05), p(0.06, 0.04), p(0.10, 0.0), p(0.10, -0.1)], 10u32), at(x, y, z)) }; m.dyed("root", "magma", move g, |q, n| ink(0xFFC050, 0.5)); m
+}
+/// Giant tubeworms: white paper tubes that bend with the current, and a red feather out of each.
+pub fn tubeworms() -> Model {
+    let m = Model { name: "tubeworms" }; let t = mesh(); let r = mesh(); let k = mesh()
+    for i in 0..13 {
+        let a = i.to_f32() * 2.4 + 0.7; let e = std.f32.sqrt((i.to_f32() + 0.2) / 13.0); let o = v(sn(a), 0.0, cs(a)); let h = 1.75 - 0.95 * e + 0.35 * rnd(i + 3); let b = o.mul(e * 0.42); let lean = o.mul(0.16 + 0.30 * e); let w = 0.052 + 0.016 * rnd(i + 9)
+        let pts = [v(b.x, -0.35, b.z), v(b.x + lean.x * 0.25 + 0.05 * sn(a * 3.0), h * 0.30, b.z + lean.z * 0.25), v(b.x + lean.x * 0.62 - 0.05 * sn(a * 3.0), h * 0.68, b.z + lean.z * 0.62 + 0.03), v(b.x + lean.x * 1.10, h, b.z + lean.z * 1.10)]
+        pipe(mut t, pts, w * 0.80, w * 1.12, 6u64, 2u64); let tip = pts[3]; let d = pts[3].sub(pts[2]).unit(); let x = bloodshot.Transform3D.align_y(tip, d)
+        put(mut t, lathe([p(w * 1.02, -0.05), p(w * 1.42, -0.015), p(w * 1.42, 0.012), p(w * 1.05, 0.022), p(w * 0.5, 0.0)], 7u32), x); let s = w / 0.055 * (0.95 + 0.25 * rnd(i + 14))
+        // the plume: a stalk and two rows of feathered gills, opened like a tulip
+        put(mut k, lathe([p(0.026 * s, -0.02), p(0.040 * s, 0.05 * s), p(0.034 * s, 0.17 * s), p(0.0, 0.25 * s)], 6u32), x)
+        let q = mesh(); for j in 0..8 { let g = j.to_f32() * 0.7854 + a; let out = v(sn(g), 0.0, cs(g)); let sd = v(cs(g), 0.0, -sn(g)); let l = (if j % 2 == 0 { 0.36f32 } else { 0.28 }) * s; let p0 = out.mul(0.022 * s); let p1 = out.mul(0.105 * s).add(v(0.0, l * 0.45, 0.0)); let p2 = out.mul(0.085 * s).add(v(0.0, l, 0.0)); let wd = sd.mul(0.046 * s); let n = out.add(v(0.0, 0.35, 0.0)).unit(); let fold = out.mul(0.022 * s)
+            for (u0, u1, u2) in [(p0, p1.add(wd).sub(fold), p1), (p0, p1, p1.sub(wd).sub(fold)), (p1, p1.add(wd).sub(fold), p2), (p1, p2, p1.sub(wd).sub(fold))] { smooth3(mut q, u0, u1, u2, n, n.add(sd.mul(0.3)).unit(), n); let bk = out.mul(-0.004); let nb = out.mul(-0.6).add(v(0.0, 0.6, 0.0)).unit(); smooth3(mut q, u0.add(bk), u2.add(bk), u1.add(bk), nb, nb, nb) } }
+        put(mut r, q, x)
+    }
+    m.dyed("root", "shell", move t, |q, n| ink(mixed(mixed(0x9A8C78, 0xF6F1E4, ramp(-0.05, 0.75, q.y)), 0xC9B79A, 0.65 * ramp(0.45, 0.8, sn(q.y * 34.0 + 5.0 * q.x))), 0.85)); m.dyed("root", "petal", move r, |q, n| ink(mixed(0x8E1018, 0xF23A34, 0.5 + 0.5 * fuzz(q, 9.0)), 0.92)); m.dyed("root", "coral", move k, |q, n| ink(0x6A0C16, 0.9))
+    let f = Crag { seed: 63, mid: v(0.0, -0.12, 0.0), half: v(0.62, 0.24, 0.58), bed: 0.10, proud: 0.03, tipx: 0.0, tipz: 0.1, cuts: 13, chop: 0.60, joint: 0.4 }; m.dyed("root", "basalt", hew(f, v(-0.78, -0.42, -0.72), v(0.78, 0.26, 0.72), 0.045, 320u64, 32.0), |q, n| crag_dye(f, q, n)); m
+}
+/// A branching coral; every last twig ends in a light.
+priv fn twig(mut m: bloodshot.Mesh3D, mut tips: bloodshot.Mesh3D, a: bloodshot.V3, d: bloodshot.V3, l: f32, r: f32, deep: u64, seed: u64, sides: u64) {
+    let bow = stray(seed + 500).mul(0.16 * l); let b = a.add(d.mul(l)).add(v(0.0, l * 0.10, 0.0)); let mid = a.add(b).mul(0.5).add(bow); pipe(mut m, [a, mid, b], r, r * 0.72, sides, 1u64)
+    if deep == 0 { let x = bloodshot.Transform3D.align_y(b, b.sub(mid).unit()); let q = mesh(); put(mut q, lathe([p(r * 0.72, -0.2 * r), p(r * 1.18, r * 0.6), p(r * 0.95, r * 1.7), p(0.0, r * 2.3)], sides.to_u32()), at(0.0, 0.0, 0.0)); put(mut tips, bend(q, 80.0, |z| z), x); return }
+    let n = if rnd(seed + 9) > 0.55 { 3u64 } else { 2u64 }; let s = d.cross(v(0.31, 0.2, 0.93)).unit(); let u = s.cross(d); let g0 = rnd(seed + 2) * 6.28
+    for i in 0..n { let g = g0 + i.to_f32() * 6.2832 / n.to_f32(); let e = d.add(s.mul(cs(g) * 0.62)).add(u.mul(sn(g) * 0.62)).add(v(0.0, 0.18, 0.0)).unit(); twig(mut m, mut tips, b.sub(d.mul(r * 0.3)), e, l * (0.66 + 0.20 * rnd(seed + i + 20)), r * 0.70, deep - 1, seed * 3 + i * 7 + 1, sides) }
+}
+pub fn glow_coral() -> Model {
+    let m = Model { name: "glow_coral" }; let c = mesh(); let t = mesh(); for i in 0..5 { let a = i.to_f32() * 1.2566 + 0.3; let k = if i == 0 { 0.15f32 } else { 0.55 }; twig(mut c, mut t, v(sn(a) * 0.12, -0.25, cs(a) * 0.12), v(sn(a) * k, 1.0, cs(a) * k).unit(), 0.52 + 0.12 * rnd(i + 40), 0.080, 2, i * 31 + 4, 6u64) }
+    m.dyed("root", "coral", move c, |q, n| { let h = q.length() / 1.35; ink(mixed(mixed(0x3A1F5C, 0xB65AA8, ramp(0.15, 0.75, h)), 0xF0B8D8, 0.6 * ramp(0.7, 1.05, h) + 0.2 * ramp(0.3, 0.8, fuzz(q, 12.0))), 0.92) }); m.dyed("root", "bio", move t, |q, n| ink(mixed(0x3BE8E0, 0xC8FFF4, ramp(0.4, 1.2, q.length())), 0.7))
+    let f = Crag { seed: 72, mid: v(0.0, -0.14, 0.0), half: v(0.42, 0.22, 0.40), bed: 0.10, proud: 0.022, tipx: 0.1, tipz: 0.0, cuts: 12, chop: 0.62, joint: 0.3 }; m.dyed("root", "basalt", hew(f, v(-0.55, -0.42, -0.52), v(0.55, 0.20, 0.52), 0.036, 240u64, 32.0), |q, n| crag_dye(f, q, n)); m
+}
+
+// ------------------------------------------------------------------ the elder
+/// The oldest volcano. It went to sleep under the sea before there were fish, and it is still smiling about something.
+@derive(Copy)
+pub struct Elder { pub z: f32 }
+priv const EYE: bloodshot.V3 = bloodshot.V3 { x: 3.75, y: 9.05, z: 1.62 }
+priv fn el_warp(q: bloodshot.V3) -> bloodshot.V3 { v(std.f32.sqrt(q.x * q.x + 0.04), q.y + 0.018 * q.x + 0.10 * sn(q.x * 0.45), q.z + 0.012 * q.x * q.x * 0.0) }
+priv fn lip_y(x: f32) -> f32 { 4.22 + 0.025 * x * x - 0.10 * ramp(1.2, 0.0, x) }
+priv fn el_mask(l: bloodshot.V3) -> f32 { ramp(1.22, 0.78, v(l.x / 7.6, (l.y - 7.6) / 7.6, 0.0).length()) }
+priv fn el_beds(q: bloodshot.V3) -> (f32, f32) { beds(q.y + 0.10 * q.x + 0.22 * sn(q.x * 0.35 + 0.8) + 0.12 * fuzz(q, 0.9), 1.05, 27) }
+priv fn el_crack(q: bloodshot.V3) -> f32 {
+    let d = 9.0f32; let flat = v(q.x, q.y, 0.0); let line = [v(5.4, 15.2, 0.0), v(4.7, 13.2, 0.0), v(5.3, 12.1, 0.0), v(4.4, 10.9, 0.0)]; let two = [v(-7.6, 12.6, 0.0), v(-6.5, 10.6, 0.0), v(-6.9, 8.4, 0.0), v(-5.9, 6.4, 0.0), v(-6.3, 4.6, 0.0)]; let three = [v(-1.6, 14.8, 0.0), v(-1.1, 13.4, 0.0), v(-1.9, 12.3, 0.0)]
+    for i in 0..3 { d = mn(d, cap(flat, line[i], line[i + 1], 0.10, 0.07)) }; for i in 0..4 { d = mn(d, cap(flat, two[i], two[i + 1], 0.09, 0.09)) }; for i in 0..2 { d = mn(d, cap(flat, three[i], three[i + 1], 0.07, 0.05)) }; d
+}
+impl bloodshot.SdfField for Elder {
+    fn dist(f: Elder, q0: bloodshot.V3) -> f32 {
+        let q = q0; let l = el_warp(q); let x = l.x; let y = l.y; let face = el_mask(l)
+        // the cliff it is asleep in
+        let top = 15.2 - 0.050 * mx(0.0, x - 3.0) * mx(0.0, x - 3.0) + 0.75 * (h1(fl((q.x + 30.0) / 2.3), 61) - 0.5) * ramp(3.0, 7.0, x) + 0.25 * fuzz(q, 0.8)
+        let d = rbox(q, v(0.0, 7.0, -3.1), v(11.2 - 0.05 * y, 9.6, 2.7), 0.5); d = cut(d, y - top, 0.35); for i in 0..6 { let a = (i.to_f32() - 2.5) * 0.52; let w = v(sn(a), 0.24 + 0.1 * rnd(i), cs(a)).unit(); d = cut(d, q.sub(v(0.0, 6.0, -3.0)).dot(w) - 5.4 - 5.6 * ab(sn(a)) - 0.8 * rnd(i + 5), 0.2) }
+        // the head coming out of it
+        let h = ell(l, v(0.0, 9.3, -1.9), v(7.0, 6.6, 4.3)); h = un(h, ell(l, v(0.0, 4.2, -1.2), v(5.7, 4.4, 3.9)), 1.4)
+        h = un(h, ell(l, v(4.7, 6.35, 0.35), v(2.1, 1.55, 1.65)), 1.1) // cheeks, lifted
+        h = un(h, cap(l, v(0.8, 11.35, 2.30), v(3.6, 11.75, 2.30), 0.55, 0.74), 0.8); h = un(h, cap(l, v(3.6, 11.75, 2.30), v(6.75, 10.05, 0.55), 0.74, 0.48), 0.8) // brows
+        h = cut(h, -ell(l, v(3.70, 9.45, 3.05), v(2.25, 1.55, 1.75)), 0.70) // sockets
+        h = un(h, ell(l, v(3.75, 7.92, 1.55), v(1.80, 0.52, 0.98)), 0.35) // the lower lids, pouched
+        h = un(h, cap(l, v(0.0, 10.7, 2.2), v(0.0, 7.0, 3.55), 0.70, 1.02), 0.75); h = un(h, ell(l, v(1.10, 6.75, 2.75), v(0.85, 0.66, 0.85)), 0.45); h = cut(h, -ell(l, v(0.62, 6.10, 3.45), v(0.34, 0.26, 0.42)), 0.15) // nose
+        let fz = 3.02 - 0.062 * x * x - 0.004 * x * x * x; let ly = lip_y(x); let thin = ramp(6.0, 3.6, x)
+        h = un(h, v(mx(0.0, x - 4.8), y - ly - 0.46, (l.z - fz + 0.30) * 0.9).length() - 0.30 - 0.22 * thin, 0.45); h = un(h, v(mx(0.0, x - 4.3), y - ly + 0.54, (l.z - fz + 0.32) * 0.9).length() - 0.32 - 0.32 * thin, 0.45) // lips
+        h = cut(h, -(v(mx(0.0, x - 5.5), (y - ly) * 1.15, mx(0.0, ab(l.z - fz) - 0.95)).length() - 0.085), 0.10) // and the long line between them
+        h = cut(h, -(cap(l, v(1.95, 6.95, 3.1), v(5.65, 5.1, 1.75), 0.16, 0.26)), 0.65); h = un(h, ell(l, v(0.0, 2.1, 1.35), v(2.4, 1.35, 1.6)), 0.9) // the fold a smile leaves, and a chin
+        d = un(d, h, 0.9)
+        let (o, g) = el_beds(q); let k = (1.0 - 0.78 * face) * ramp(-4.1, -3.3, q.z); d += 0.42 * k * (1.0 - o) + (0.20 * k + 0.03 * face) * g
+        let br = y - 0.55 * sn(x * 0.33 + 0.9); let fore = ramp(11.9, 12.5, y) * ramp(15.0, 14.0, y) * face; d += 0.11 * fore * mx(0.0, 1.0 - ab(sn(br * 3.7)) / 0.30) // a brow that has worried and stopped
+        if q.z > -2.5 { d = cut(d, -el_crack(q), 0.12) }; d = cut(d + 0.045 * fuzz(q, 1.9) + 0.030 * fuzz(q, 4.1), -4.3 - q.z, 0.25); d
+    }
+}
+priv fn el_hit(x: f32, y: f32) -> (bloodshot.V3, bloodshot.V3) {
+    let f = Elder { z: 0.0 }; let q = v(x, y, 7.5); for i in 0..90 { let d = f.dist(q); if d < 0.01 || q.z < -6.0 { break }; q.z -= d * 0.6 }; let h = 0.12
+    (q, v(f.dist(q.add(v(h, 0.0, 0.0))) - f.dist(q.sub(v(h, 0.0, 0.0))), f.dist(q.add(v(0.0, h, 0.0))) - f.dist(q.sub(v(0.0, h, 0.0))), f.dist(q.add(v(0.0, 0.0, h))) - f.dist(q.sub(v(0.0, 0.0, h)))).unit())
+}
+/// An eyelid: a bowl that turns about the eye's own left-right axis, so it can lift. Closed, its edge hangs in the calm curve of sleep.
+priv fn lid_skin(c: bloodshot.V3, u: f32, t: f32, k: f32) -> bloodshot.V3 { let a = (u - 0.5) * 2.0; let w = std.f32.sqrt(mx(0.0, 1.0 - a * a * 0.97)); let lo = -0.62 + 0.42 * a * a; let g = lo + (2.15 - lo) * t; let fold = 0.045 * mx(0.0, 1.0 - ab(sn((g - 0.2) * 5.2)) / 0.45) * ramp(0.05, 0.25, t); let r = (1.27 * k - fold) * w; v(c.x + a * 1.95 * k, c.y + sn(g) * r, c.z + cs(g) * r) }
+priv fn eyelid(s: f32) -> bloodshot.Mesh3D {
+    let c = v(EYE.x * s, EYE.y - 0.16 * s, EYE.z); let o = sheet(16, 8, false, 50.0, |u, t| lid_skin(c, u, t, 1.0)); let rim = sheet(16, 2, false, 40.0, |u, t| { let e = lid_skin(c, u, 0.0, 1.0); let i = lid_skin(c, u, 0.0, 0.90); let z = e.lerp(i, 1.0 - t); v(z.x, z.y - 0.05 * sn(t * 3.14159), z.z + 0.04 * sn(t * 3.14159)) }); put(mut o, rim, at(0.0, 0.0, 0.0)); o
+}
+/// Only the triangles in front of here: the back of an eyeball is nobody's business.
+priv fn bloodshot.Mesh3D.facing(m: bloodshot.Mesh3D, z: f32) -> bloodshot.Mesh3D { let o = mesh(); let i = 0u64; while i + 2 < m.indices.len() { let a = m.indices[i].to_u64(); let b = m.indices[i + 1].to_u64(); let c = m.indices[i + 2].to_u64(); i += 3; if mx(m.positions[a].z, mx(m.positions[b].z, m.positions[c].z)) > z { smooth3(mut o, m.positions[a], m.positions[b], m.positions[c], m.normals[a], m.normals[b], m.normals[c]) } }; o }
+priv fn lid_paint(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let c = mixed(0x6F6A64, 0x989082, 0.5 + 0.5 * fuzz(q, 1.6)); c = mixed(c, 0xC2B8A2, 0.55 * ramp(0.35, 0.9, n.y)); c = mixed(c, 0x3A3836, 0.65 * ramp(-0.05, -0.6, n.y)); if q.x > 0.0 { c = mixed(c, 0xA8687A, 0.5 * ramp(0.1, 0.6, fuzz(q, 2.4))) }; ink(c, 0.92) }
+// pivot eyeL 3.75 8.89 1.62   (turn about local X, -75 degrees is wide awake)
+// pivot eyeR -3.75 9.21 1.62
+pub fn elder_mount() -> Model {
+    let m = Model { name: "elder_mount" }; let f = Elder { z: 0.0 }
+    m.dyed("root", "basalt", hew(f, v(-11.9, -0.5, -4.8), v(11.9, 16.6, 5.0), 0.150, 6000u64, 36.0), |q, n| {
+        let l = el_warp(q); let face = el_mask(l); let (o, g) = el_beds(q); let c = mixed(0x4A4B4F, 0x7C776F, 0.5 + 0.5 * fuzz(q, 1.1)); c = mixed(c, 0x9A9284, 0.35 * face); c = mixed(c, if o > 0.5 { 0x7E6654 } else { 0x35363C }, (0.45 - 0.25 * face) * ab(o - 0.5) * 2.0)
+        c = mixed(c, 0xC9BFA8, 0.70 * ramp(0.30, 0.90, n.y)); c = mixed(c, 0x1E1F25, 0.65 * (1.0 - 0.6 * face) * g); if q.z > -2.5 { c = mixed(c, 0x1A1A20, 0.90 * ramp(0.16, -0.02, el_crack(q))) }; c = mixed(c, 0x24262C, 0.60 * ramp(-0.15, -0.8, n.y)); let ly = lip_y(l.x); if l.x < 5.7 { c = mixed(c, 0x1C1A1E, 0.85 * ramp(0.24, 0.06, ab(l.y - ly))) }
+        let bloom = ramp(-0.5, 3.0, q.x + 1.6 * fuzz(q, 0.8)); let t = fuzz(q.add(v(4.0, 1.0, 0.0)), 1.7); c = mixed(c, 0x4A756A, 0.55 * bloom * ramp(0.30, 0.60, t)); c = mixed(c, 0xA8606E, 0.50 * bloom * ramp(-0.35, -0.60, t)); c = mixed(c, 0xD69A54, 0.6 * bloom * ramp(0.55, 0.8, fuzz(q, 2.9))); c = mixed(c, 0x5E6E4C, 0.45 * (1.0 - bloom) * ramp(0.35, 0.7, t)); c = mixed(c, 0x26282C, 0.55 * ramp(2.2, 0.0, q.y)); worn(c, relief(f, q, n, 0.30)) })
+    // columns either side of the face, like hair let down, and under the lip like a beard
+    let k = mesh(); causeway(mut k, v(-12.0, -0.45, -4.0), v(12.0, 15.0, 2.0), 0.62, 1.5, 2.6, 0.0, |x, z| { let a = ab(x); let front = 1.3 - 0.30 * (a - 8.0); if a < 7.7 || a > 11.7 || z > front || z < front - 2.8 { -99.0 } else { 11.6 - 1.35 * (a - 7.7) - 1.5 * ramp(front - 1.6, front, z) - (if x > 0.0 { 1.4 } else { 0.0 }) } })
+    causeway(mut k, v(-5.6, -0.45, 0.6), v(5.6, 4.0, 5.0), 0.50, 0.80, 1.5, 0.0, |x, z| { let a = ab(x); let front = 4.35 - 0.105 * a * a; if a > 5.2 || z > front || z < front - 2.3 { -99.0 } else { 3.15 - 0.045 * a * a - 2.2 * ramp(front - 2.1, front + 0.3, z) } }); m.dyed("root", "basalt", move k, |q, n| column_dye(q, n, 3.4, 0.55))
+    let eye = mesh(); let pup = mesh(); let lids = [mesh(), mesh()]
+    for (i, s) in [(0u64, -1.0f32), (1u64, 1.0f32)] { let c = v(EYE.x * s, EYE.y - 0.16 * s, EYE.z); put(mut eye, bend(bloodshot.Mesh3D.icosphere(1.0, 2u32), 80.0, |q| v(q.x * 1.70, q.y * 1.10, q.z * 1.10)).facing(-0.15), at(c.x, c.y, c.z)); put(mut pup, bend(bloodshot.Mesh3D.icosphere(1.0, 1u32), 80.0, |q| v(q.x * 0.60, q.y * 0.60, q.z * 0.20)).facing(-0.02), at(c.x - 0.06 * s, c.y + 0.02, c.z + 1.0)) }
+    m.dyed("root", "magma", move eye, |q, n| { let r = v(ab(q.x) - EYE.x, (q.y - EYE.y) * 1.2, 0.0).length(); ink(mixed(mixed(0xFFF0B8, 0xFFC04A, ramp(0.5, 0.9, r)), 0xD8883A, ramp(0.9, 1.6, r)), 0.85) }); m.dyed("root", "obsidian", move pup, |q, n| ink(0x120C10, 0.9))
+    m.dyed("eyeL", "basalt", eyelid(1.0), |q, n| lid_paint(q, n)); m.dyed("eyeR", "basalt", eyelid(-1.0), |q, n| lid_paint(q, n))
+    // the half the reef has claimed
+    let brain = mesh(); let tree = mesh(); let tip = mesh(); let tube = mesh(); let fan = mesh(); let n_ = 0u64
+    for i in 0..104 { let x = 0.4 + 10.8 * std.f32.sqrt(rnd(i * 5 + 3)); let y = 1.6 + 13.2 * rnd(i * 7 + 11); let ex = (x - EYE.x) / 2.5; let ey = (y - EYE.y) / 1.7; if ex * ex + ey * ey < 1.0 { continue }; if ab(y - lip_y(ab(x))) < 0.95 && x < 6.0 { continue }; if x < 2.6 && y > 5.6 && y < 11.0 { continue }; let (q, n) = el_hit(x, y); if q.z < -4.0 { continue }; let up = n.add(v(0.0, 0.45, 0.25)).unit(); let t = bloodshot.Transform3D.align_y(q.sub(n.mul(0.08)), up); let k = n_ % 5; n_ += 1; let s = 0.40 + 0.60 * rnd(i + 90) * rnd(i + 91)
+        if k == 0 || k == 3 { put(mut brain, bend(bloodshot.Mesh3D.icosphere(s * 0.75, 2u32), 80.0, |z| { let w = 1.0 + 0.10 * sn(z.x * 9.0 / s + 2.0 * sn(z.z * 6.0 / s)); v(z.x * w, mx(-0.1, z.y) * 0.62 * w, z.z * w) }).decimated(bloodshot.DecimateSpec { target_tris: 50u32, crease_deg: 70.0 }), t) }
+        else if k == 1 { for j in 0..1 { twig(mut tree, mut tip, q.sub(n.mul(0.1)), up.add(stray(i * 9 + j).mul(0.55)).unit(), 0.60 * s + 0.30, 0.10, 1, i * 13 + j, 4u64) } }
+        else if k == 2 { for j in 0..3 { let g = j.to_f32() * 2.1 + i.to_f32(); let r = (0.13 + 0.08 * rnd(i + j)) * (0.7 + 0.6 * s); let h = (0.5 + 0.7 * rnd(i * 3 + j)) * (0.6 + s * 0.6); let o = v(sn(g) * r * 1.7, 0.0, cs(g) * r * 1.7); let z = mesh(); put(mut z, lathe([p(r * 0.72, -0.1), p(r * 1.05, h * 0.75), p(r * 0.95, h), p(0.0, h * 0.80)], 6u32), at(o.x, 0.0, o.z)); put(mut tube, z, t) } }
+        else { let r = 0.7 + 0.5 * s; let z = sheet(6, 2, true, 60.0, |u, w| { let a = (u - 0.5) * 2.5; let e = r * (0.12 + 0.88 * w) * (1.0 + 0.10 * sn(u * 19.0) * w); v(sn(a) * e, cs(a) * e, 0.14 * sn(u * 6.0 + w * 3.0)) }); put(mut fan, z, t) }
+    }
+    m.dyed("root", "coral", move brain, |q, n| ink(mixed(mixed(0xC8823C, 0xE6C070, 0.5 + 0.5 * sn(q.x * 14.0 + 3.0 * sn(q.y * 9.0))), 0xC0566E, ramp(0.0, 0.4, fuzz(q, 0.7))), 0.9)); m.dyed("root", "coral", move tree, |q, n| ink(mixed(0xD8586A, 0xF4A48C, 0.5 + 0.5 * fuzz(q, 2.0)), 0.9)); m.dyed("root", "bio", move tip, |q, n| ink(0x8CFFF0, 0.5)); m.dyed("root", "coral", move tube, |q, n| ink(mixed(0x6A4AA0, 0xC79AE0, 0.5 + 0.5 * fuzz(q, 3.0)), 0.9)); m.dyed("root", "coral", move fan, |q, n| ink(mixed(0x9A2C5C, 0xE8648A, 0.5 + 0.5 * sn(q.y * 13.0 + q.x * 7.0)), 0.9)); m
+}
+
+pub fn rocks_all() -> Vec<Model> { [rock1(), rock2(), rock3(), stack(), pillow(), shards(), olivine_cluster(), pumice(), bomb(), boulder_moss(), smoker(), tubeworms(), glow_coral(), elder_mount()] }
+pub fn rocks_make(name: str) -> Option<Model> {
+    if name == "rock1" { return .Some(rock1()) }; if name == "rock2" { return .Some(rock2()) }; if name == "rock3" { return .Some(rock3()) }; if name == "stack" { return .Some(stack()) }; if name == "pillow" { return .Some(pillow()) }; if name == "shards" { return .Some(shards()) }; if name == "olivine_cluster" { return .Some(olivine_cluster()) }
+    if name == "pumice" { return .Some(pumice()) }; if name == "bomb" { return .Some(bomb()) }; if name == "boulder_moss" { return .Some(boulder_moss()) }; if name == "smoker" { return .Some(smoker()) }; if name == "tubeworms" { return .Some(tubeworms()) }; if name == "glow_coral" { return .Some(glow_coral()) }; if name == "elder_mount" { return .Some(elder_mount()) }
+    .None
+}

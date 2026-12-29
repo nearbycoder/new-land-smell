@@ -1,0 +1,9 @@
+crystal_closed light 0 0.5 0
+crystal_open light 0 0 0
+crystal_max light 0 0 0
+heart light 0 3 0
+valve_rock spin 0 0.9 0
+valve_rock light 0 0.9 0
+gas_cyst light 0 0.75 0.1
+root_bundle light 0 0 0
+lantern_fungus light 0 0 0

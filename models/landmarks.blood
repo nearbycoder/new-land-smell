@@ -1,0 +1,434 @@
+/// The landmarks: the rewards of the game. Every one has its origin where it meets the ground and its front to +Z.
+namespace bloodshot.nls
+
+// ------------------------------------------------------------------ paint pots
+/// A mesh with its paint. Pour shapes in, then wash whatever is new.
+pub struct Pot { pub m: bloodshot.Mesh3D, pub d: Vec<u32> = [] }
+priv fn pot() -> Pot { Pot { m: mesh() } }
+priv fn Pot.wash(mut t: Pot, f: (bloodshot.V3, bloodshot.V3) -> u32) { for i in t.d.len()..t.m.positions.len() { t.d.push(f(t.m.positions[i], t.m.normals[i])) } }
+/// Weathered paint of this colour; k (0..1) is this piece's own shade.
+priv fn Pot.coat(mut t: Pot, c: u32, k: f32) { t.wash(|q, n| worn(q, n, c, k)) }
+/// The same without dirt at the foot.
+priv fn Pot.clean(mut t: Pot, c: u32, k: f32) { t.wash(|q, n| ink(shade(c, tone(q, n, k)), 1.0)) }
+priv fn Model.pour(mut m: Model, node: str, mat: str, t: Pot) { let g = mesh(); put(mut g, t.m, at(0.0, 0.0, 0.0)); m.parts.push(Part { node: node.clone(), mat: mat.clone(), mesh: move g, dye: t.d.clone() }) }
+priv fn chan(c: u32, s: u32) -> f32 { ((c >> s) & 0xFFu32).to_f32() }
+priv fn byte(x: f32) -> u32 { mx(0.0, mn(255.0, x)).to_u32() }
+priv fn pack(r: f32, g: f32, b: f32) -> u32 { (byte(r) << 16u32) | (byte(g) << 8u32) | byte(b) }
+priv fn shade(c: u32, k: f32) -> u32 { pack(chan(c, 16u32) * k, chan(c, 8u32) * k, chan(c, 0u32) * k) }
+priv fn mixc(a: u32, b: u32, t: f32) -> u32 { let u = 1.0 - t; pack(chan(a, 16u32) * u + chan(b, 16u32) * t, chan(a, 8u32) * u + chan(b, 8u32) * t, chan(a, 0u32) * u + chan(b, 0u32) * t) }
+priv fn tone(q: bloodshot.V3, n: bloodshot.V3, k: f32) -> f32 { (0.90 + 0.12 * n.y + 0.09 * fuzz(q, 2.6) + 0.05 * fuzz(q, 9.0)) * (0.88 + 0.24 * k) }
+priv fn worn(q: bloodshot.V3, n: bloodshot.V3, c: u32, k: f32) -> u32 { ink(mixc(shade(c, tone(q, n, k)), 0x54452F, 0.50 * ramp(0.42, -0.05, q.y + 0.10 * fuzz(q, 5.0))), 1.0) }
+
+// ------------------------------------------------------------------ shapes
+priv fn quadn(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3, na: bloodshot.V3, nb: bloodshot.V3, nc: bloodshot.V3, nd: bloodshot.V3) {
+    if b.sub(a).cross(c.sub(a)).dot(na.add(nb).add(nc).add(nd)) >= 0.0 { smooth3(mut m, a, b, c, na, nb, nc); smooth3(mut m, a, c, d, na, nc, nd) } else { smooth3(mut m, a, c, b, na, nc, nb); smooth3(mut m, a, d, c, na, nd, nc) }
+}
+priv fn quad(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3) { flat3(mut m, a, b, c); flat3(mut m, a, c, d) }
+/// Both sides of a leaf or a cloth, a hair apart.
+priv fn quad2(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3) { let n = b.sub(a).cross(c.sub(a)).add(c.sub(a).cross(d.sub(a))); if n.length() < 0.0000001 { return }; let e = n.unit().mul(0.003); quad(mut m, a.add(e), b.add(e), c.add(e), d.add(e)); quad(mut m, a.sub(e), d.sub(e), c.sub(e), b.sub(e)) }
+priv fn axis(k: u64, s: f32) -> bloodshot.V3 { if k == 0 { v(s, 0.0, 0.0) } else if k == 1 { v(0.0, s, 0.0) } else { v(0.0, 0.0, s) } }
+priv fn knob(h: bloodshot.V3, r: f32, sx: f32, sy: f32, sz: f32, k: u64) -> bloodshot.V3 { v(sx * (if k == 0 { h.x } else { h.x - r }), sy * (if k == 1 { h.y } else { h.y - r }), sz * (if k == 2 { h.z } else { h.z - r })) }
+priv fn face_at(h: bloodshot.V3, r: f32, k: u64, s1: f32, a: f32, b: f32) -> bloodshot.V3 { if k == 0 { knob(h, r, s1, a, b, 0u64) } else if k == 1 { knob(h, r, b, s1, a, 1u64) } else { knob(h, r, a, b, s1, 2u64) } }
+priv fn edge_at(h: bloodshot.V3, r: f32, k: u64, s1: f32, s2: f32, z: f32, f: u64) -> bloodshot.V3 { if k == 0 { knob(h, r, s1, s2, z, f) } else if k == 1 { knob(h, r, z, s1, s2, f) } else { knob(h, r, s2, z, s1, f) } }
+/// A box with chamfered edges that catch the light: 44 triangles.
+priv fn block(mut m: bloodshot.Mesh3D, s: bloodshot.V3, r0: f32, x: bloodshot.Transform3D) {
+    let h = s.mul(0.5); let r = mn(r0, mn(h.x, mn(h.y, h.z)) * 0.7); let o = mesh(); if r0 <= 0.0 { bar(mut o, v(-h.x, -h.y, -h.z), h, 0.0); put(mut m, o, x); return }
+    for k in 0..3 { for s1 in [-1.0f32, 1.0f32] {
+        let n = axis(k, s1)
+        quadn(mut o, face_at(h, r, k, s1, -1.0, -1.0), face_at(h, r, k, s1, 1.0, -1.0), face_at(h, r, k, s1, 1.0, 1.0), face_at(h, r, k, s1, -1.0, 1.0), n, n, n, n)
+        // the edges between this face and the next one round
+        let k2 = (k + 1) % 3
+        for s2 in [-1.0f32, 1.0f32] {
+            let n2 = axis(k2, s2)
+            quadn(mut o, edge_at(h, r, k, s1, s2, -1.0, k), edge_at(h, r, k, s1, s2, 1.0, k), edge_at(h, r, k, s1, s2, 1.0, k2), edge_at(h, r, k, s1, s2, -1.0, k2), n, n, n2, n2)
+        }
+    } }
+    for sx in [-1.0f32, 1.0f32] { for sy in [-1.0f32, 1.0f32] { for sz in [-1.0f32, 1.0f32] {
+        let a = knob(h, r, sx, sy, sz, 0u64); let b = knob(h, r, sx, sy, sz, 1u64); let c = knob(h, r, sx, sy, sz, 2u64)
+        if b.sub(a).cross(c.sub(a)).dot(v(sx, sy, sz)) > 0.0 { smooth3(mut o, a, b, c, axis(0u64, sx), axis(1u64, sy), axis(2u64, sz)) } else { smooth3(mut o, a, c, b, axis(0u64, sx), axis(2u64, sz), axis(1u64, sy)) }
+    } } }
+    put(mut m, o, x)
+}
+priv fn cube(mut m: bloodshot.Mesh3D, c: bloodshot.V3, s: bloodshot.V3, r: f32) { block(mut m, s, r, at(c.x, c.y, c.z)) }
+/// A chamfered timber from a to b.
+priv fn beam(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, w: f32, h: f32, r: f32) {
+    let d = b.sub(a).unit(); let up = if std.f32.abs(d.y) > 0.95 { v(0.0, 0.0, 1.0) } else { v(0.0, 1.0, 0.0) }; let x = up.cross(d).unit(); let y = d.cross(x)
+    block(mut m, v(w, h, b.sub(a).length()), r, bloodshot.Transform3D { x, y, z: d, origin: a.add(b).mul(0.5) })
+}
+priv fn polar(a: f32, r: f32, y: f32) -> bloodshot.V3 { v(sn(a) * r, y, cs(a) * r) }
+const TAU: f32 = 6.2831853
+/// Turned with n sides, the outline given from the foot up the outside.
+priv fn turned(n: u64, phase: f32, o: [bloodshot.Profile3D], crease: f32) -> bloodshot.Mesh3D {
+    let m = mesh()
+    for i in 0..n { let a = (i.to_f32() + phase) / n.to_f32() * TAU; let b = (i.to_f32() + 1.0 + phase) / n.to_f32() * TAU
+        for j in 1..o.len { let p0 = o[j - 1]; let p1 = o[j]; quad(mut m, polar(a, p0.radius, p0.height), polar(b, p0.radius, p0.height), polar(b, p1.radius, p1.height), polar(a, p1.radius, p1.height)) } }
+    m.creased_normals(crease)
+}
+priv fn stick(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, n: u64) { m.push_tube(a, b, bloodshot.TubeOptions { r0, r1, segments: n, cap: true }) }
+/// Chipped stone: a ball with a few flat faces knocked off it.
+priv fn stone(seed: u64, r: bloodshot.V3, sub: u32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.icosphere(1.0, sub)
+    let off = v(rnd(seed) * 20.0, rnd(seed + 1) * 20.0, rnd(seed + 2) * 20.0)
+    bend(m, 34.0, |q| {
+        let e = q.mul(1.0 + 0.16 * fuzz(q.add(off), 2.1) + 0.05 * fuzz(q.add(off), 5.3))
+        for i in 0..10 { let n = v(rnd(seed + 10 + i * 3) - 0.5, rnd(seed + 11 + i * 3) - 0.42, rnd(seed + 12 + i * 3) - 0.5).unit(); let d = 0.58 + 0.26 * rnd(seed + 40 + i); let x = e.dot(n) - d; if x > 0.0 { e = e.sub(n.mul(x)) } }
+        v(e.x * r.x, e.y * r.y, e.z * r.z)
+    })
+}
+priv fn put_stone(mut t: Pot, seed: u64, c: bloodshot.V3, r: bloodshot.V3, yaw: f32, sub: u32, col: u32) { let raw = stone(seed, r, sub); let hew = if sub > 1u32 { raw.decimated(bloodshot.DecimateSpec { target_tris: 130u32, crease_deg: 26.0 }) } else { move raw }; put(mut t.m, hew, turn(v(0.0, 1.0, 0.0), yaw, c)); let k = rnd(seed + 77); t.wash(|q, n| ink(mixc(shade(col, tone(q, n, k) * (0.92 + 0.22 * ramp(-0.2, 0.9, n.y))), 0x3E3A33, 0.45 * ramp(c.y - r.y * 0.1, c.y - r.y * 0.9, q.y)), 1.0)) }
+priv fn mosk(q: bloodshot.V3, n: bloodshot.V3, seed: f32, from: f32) -> f32 { n.y + 0.30 * fuzz(q.add(v(seed, 0.0, seed * 0.7)), 4.5) - from }
+priv fn grow(q: bloodshot.V3, n: bloodshot.V3, seed: f32, from: f32, thick: f32) -> bloodshot.V3 { q.add(v(n.x * 0.5, 1.0, n.z * 0.5).mul(thick * ramp(-0.12, 0.35, mosk(q, n, seed, from)) - 0.006)) }
+/// The part of a mesh that looks up, grown a little: moss.
+priv fn mossy(mut t: Pot, m: bloodshot.Mesh3D, x: bloodshot.Transform3D, from: f32, thick: f32, seed: f32) {
+    let w = mesh(); put(mut w, m, x)
+    let o = mesh(); let i = 0u64
+    while i + 2 < w.indices.len() {
+        let a = w.indices[i].to_u64(); let b = w.indices[i + 1].to_u64(); let c = w.indices[i + 2].to_u64(); i += 3
+        let qa = w.positions[a]; let qb = w.positions[b]; let qc = w.positions[c]; let na = w.normals[a]; let nb = w.normals[b]; let nc = w.normals[c]
+        if mosk(qa, na, seed, from) + mosk(qb, nb, seed, from) + mosk(qc, nc, seed, from) > 0.0 { flat3(mut o, grow(qa, na, seed, from, thick), grow(qb, nb, seed, from, thick), grow(qc, nc, seed, from, thick)) }
+    }
+    put(mut t.m, o.creased_normals(60.0), at(0.0, 0.0, 0.0)); t.wash(|q, n| ink(mixc(0x3F6B2A, 0x8DB24A, 0.5 + 0.5 * fuzz(q, 6.0) * 0.8 + 0.25 * n.y - 0.1), 1.0))
+}
+@derive(Copy)
+priv struct Hip { w: f32, d: f32, tw: f32, td: f32, y0: f32, h: f32, pw: f32, lift: f32, side: u64 }
+priv fn Hip.f(s: Hip, u: f32, t: f32, off: f32) -> bloodshot.V3 {
+    let a = s.w + (s.tw - s.w) * t + off * 0.6; let b = s.d + (s.td - s.d) * t + off * 0.6; let au = std.f32.abs(u); let y = s.y0 + s.h * std.f32.pow(t, s.pw) + s.lift * au * au * au * (1.0 - t) * (1.0 - t) + off
+    if s.side == 0 { v(u * a, y, b) } else if s.side == 1 { v(a, y, -u * b) } else if s.side == 2 { v(-u * a, y, -b) } else { v(-a, y, u * b) }
+}
+/// A hipped roof in stepped coats, eaves turned up at the corners. Half sizes at the eave and at the top.
+priv fn hip(w: f32, d: f32, tw: f32, td: f32, y0: f32, h: f32, pw: f32, lift: f32, coats: u64, lip: f32, nu: u64, rag: f32) -> bloodshot.Mesh3D {
+    let o = mesh()
+    for side in 0..4 {
+        let e = Hip { w, d, tw, td, y0, h, pw, lift, side }
+        for i in 0..nu {
+            let u0 = -1.0 + 2.0 * i.to_f32() / nu.to_f32(); let u1 = -1.0 + 2.0 * (i + 1).to_f32() / nu.to_f32()
+            for k in 0..coats {
+                let t0 = k.to_f32() / coats.to_f32(); let t1 = (k + 1).to_f32() / coats.to_f32(); let tm = (t0 + t1) * 0.5
+                let j0 = if i == 0 { 0.0 } else { rag * (rnd(i + k * 31 + side * 97) - 0.3) }; let j1 = if i + 1 == nu { 0.0 } else { rag * (rnd(i + 1 + k * 31 + side * 97) - 0.3) }
+                let lo0 = t0 - j0; let lo1 = t0 - j1
+                quad(mut o, e.f(u0, mx(0.0, lo0), lip), e.f(u1, mx(0.0, lo1), lip), e.f(u1, tm, lip * 0.72), e.f(u0, tm, lip * 0.72)); quad(mut o, e.f(u0, tm, lip * 0.72), e.f(u1, tm, lip * 0.72), e.f(u1, t1, lip * 0.45), e.f(u0, t1, lip * 0.45))
+                quad(mut o, e.f(u0, mx(0.0, lo0) + 0.02, -0.01), e.f(u1, mx(0.0, lo1) + 0.02, -0.01), e.f(u1, mx(0.0, lo1), lip), e.f(u0, mx(0.0, lo0), lip))
+            }
+            for k in 0..2 { let t0 = k.to_f32() * 0.5; let t1 = t0 + 0.5; quad(mut o, e.f(u0, t1, -0.01), e.f(u1, t1, -0.01), e.f(u1, t0 + 0.02 * (1.0 - t0), -0.01), e.f(u0, t0 + 0.02 * (1.0 - t0), -0.01)) }
+        }
+    }
+    o.creased_normals(38.0)
+}
+priv fn straw(q: bloodshot.V3, n: bloodshot.V3, y0: f32, y1: f32) -> u32 { let k = 0.5 + 0.5 * sn(q.x * 23.0 + q.z * 19.0 + 3.0 * fuzz(q, 4.0)); ink(shade(mixc(mixc(0x9A6F38, 0xDDB56A, ramp(y0, y1, q.y) * 0.7 + 0.3 * k), 0x6B4A26, if n.y < 0.15 { 0.55 } else { 0.0 }), 0.92 + 0.10 * fuzz(q, 3.0)), 1.0) }
+/// Overlapping shingles over a flat slope: from the lower left corner, across and up.
+priv fn shingles(mut t: Pot, a: bloodshot.V3, across: bloodshot.V3, up: bloodshot.V3, rows: u64, cols: u64, lip: f32, c0: u32, c1: u32, seed: u64) {
+    let n = across.cross(up).unit()
+    for j in 0..rows { let v0 = j.to_f32() / rows.to_f32(); let v1 = (j.to_f32() + 1.12) / rows.to_f32()
+        for i in 0..(cols + (j % 2)) {
+            let sh = if j % 2 == 1 { -0.5 } else { 0.0f32 }; let id = seed + i * 13 + j * 101; let g = 0.05; let u0 = mx(0.0, (i.to_f32() + sh + g * 0.5) / cols.to_f32()); let u1 = mn(1.0, (i.to_f32() + 1.0 + sh - g * 0.5) / cols.to_f32()); let d = 0.10 * rnd(id) / rows.to_f32(); let l = n.mul(lip * (0.8 + 0.5 * rnd(id + 3)))
+            let p0 = a.add(across.mul(u0)).add(up.mul(v0 - d)); let p1 = a.add(across.mul(u1)).add(up.mul(v0 - d)); let p2 = a.add(across.mul(u1)).add(up.mul(mn(1.0, v1))); let p3 = a.add(across.mul(u0)).add(up.mul(mn(1.0, v1))); let e = n.mul(0.004)
+            quad(mut t.m, p0.add(l), p1.add(l), p2.add(e), p3.add(e)); quad(mut t.m, p0, p1, p1.add(l), p0.add(l)); flat3(mut t.m, p1, p2, p1.add(l)); flat3(mut t.m, p0, p0.add(l), p3)
+            let k = rnd(id + 7); t.wash(|p, m| ink(shade(mixc(c0, c1, k), 0.90 + 0.13 * fuzz(p, 3.0) + (if m.dot(n) < 0.5 { -0.22 } else { 0.0 })), 1.0))
+        }
+    }
+}
+/// Paper lantern hung by its top.
+priv fn lantern(mut glow: Pot, mut trim: Pot, top: bloodshot.V3, r: f32, h: f32) {
+    let o: Vec<bloodshot.Profile3D> = []; let bands = if r < 0.1 { 4u64 } else { 6u64 }; for i in 0..(bands + 1) { let t = i.to_f32() / bands.to_f32(); let a = (t - 0.5) * 2.5; o.push(p(r * cs(a), top.y - h + h * t)) }
+    put(mut glow.m, turned(if r < 0.1 { 6u64 } else { 9u64 }, 0.0, o.view_of(), 50.0), at(top.x, 0.0, top.z)); glow.wash(|q, n| { let e = std.f32.abs((q.y - top.y) / h + 0.5) * 2.0; ink(mixc(0xFFDB8A, 0xF08A3C, e * e), 1.0) })
+    for y in [top.y - h - 0.012, top.y + 0.012] { stick(mut trim.m, v(top.x, y - 0.018, top.z), v(top.x, y + 0.018, top.z), r * 0.42, r * 0.42, 6u64) }; stick(mut trim.m, v(top.x, top.y + 0.02, top.z), v(top.x, top.y + 0.10, top.z), 0.008, 0.008, 4u64); if r > 0.1 { stick(mut trim.m, v(top.x, top.y - h - 0.02, top.z), v(top.x, top.y - h - 0.12, top.z), 0.014, 0.004, 4u64) }; trim.clean(0x4A2A1C, 0.5)
+}
+priv fn blade(c: bloodshot.V3, a: f32, l: f32, up: f32, wide: f32, u: f32, w: f32) -> bloodshot.V3 { polar(a, l * u * (1.0 - 0.25 * up * u), c.y + l * up * u - l * 0.75 * u * u * u).add(v(c.x, 0.0, c.z)).add(v(cs(a), 0.0, -sn(a)).mul(w * wide * sn(mn(1.0, u * 0.92 + 0.08) * 3.1416))).add(v(0.0, std.f32.abs(w) * wide * 0.35, 0.0)) }
+/// Leaves in a rosette, each a folded blade.
+priv fn rosette(mut t: Pot, c: bloodshot.V3, n: u64, len: f32, wide: f32, rise: f32, seed: u64, c0: u32, c1: u32) {
+    for i in 0..n { let a = i.to_f32() * 2.399 + rnd(seed + i) * 0.5; let l = len * (0.7 + 0.5 * rnd(seed + i + 40)); let up = rise * (0.6 + 0.9 * i.to_f32() / n.to_f32())
+        for k in 0..4 { let u0 = k.to_f32() * 0.25; let u1 = u0 + 0.25; for w in [-1.0f32, 0.0f32] { let q0 = blade(c, a, l, up, wide, u0, w); let q1 = blade(c, a, l, up, wide, u0, w + 1.0); let q2 = blade(c, a, l, up, wide, u1, w + 1.0); let q3 = blade(c, a, l, up, wide, u1, w); quad2(mut t.m, q0, q1, q2, q3) } }
+        t.wash(|q, nn| ink(mixc(c0, c1, ramp(0.0, l, v(q.x - c.x, q.y - c.y, q.z - c.z).length()) + 0.15 * fuzz(q, 8.0)), 1.0)) }
+}
+priv fn drape(c: bloodshot.V3, x: f32, s: f32, front: f32, back: f32) -> bloodshot.V3 { let y = if s < 0.0 { c.y + s * back } else { c.y - s * front }; let z = 0.030 + 0.016 * sn(x * 19.0 + c.x * 7.0) * ramp(c.y, c.y - 0.3, y); v(x, y, if s < 0.0 { c.z - z } else { c.z + z }) }
+/// A cloth over a rail, with stripes: x is the middle, the rail runs along X.
+priv fn towel(mut t: Pot, c: bloodshot.V3, w: f32, front: f32, back: f32, c0: u32, c1: u32) {
+    let bands = 7u64
+    for i in 0..bands { let x0 = c.x - w * 0.5 + w * i.to_f32() / bands.to_f32(); let x1 = x0 + w / bands.to_f32()
+        for (s0, s1) in [(1.0f32, 0.5f32), (0.5, 0.06), (-0.06, -0.5), (-0.5, -1.0)] { quad2(mut t.m, drape(c, x0, s0, front, back), drape(c, x1, s0, front, back), drape(c, x1, s1, front, back), drape(c, x0, s1, front, back)) }
+        let top = v(0.0, 0.028, 0.0); let m0 = v(x0, c.y, c.z).add(top); let m1 = v(x1, c.y, c.z).add(top); quad(mut t.m, drape(c, x0, 0.06, front, back), drape(c, x1, 0.06, front, back), m1, m0); quad(mut t.m, m0, m1, drape(c, x1, -0.06, front, back), drape(c, x0, -0.06, front, back))
+        t.clean(if i % 2 == 0 { c0 } else { c1 }, 0.6) }
+}
+priv fn rolled(mut t: Pot, c: bloodshot.V3, r: f32, l: f32, along_x: bool, col: u32) { let g = turned(8u64, 0.0, [p(0.0, -l * 0.5 + 0.014), p(r * 0.60, -l * 0.5 + 0.002), p(r, -l * 0.5 + 0.018), p(r, l * 0.5 - 0.018), p(r * 0.60, l * 0.5 - 0.002), p(0.0, l * 0.5 - 0.014)], 50.0); put(mut t.m, g, turn(if along_x { v(0.0, 0.0, 1.0) } else { v(1.0, 0.0, 0.0) }, 90.0, c)); t.clean(col, 0.6) }
+priv fn cable(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, sag: f32, r: f32, steps: u64) { for i in 0..steps { stick(mut m, sag_at(a, b, sag, i.to_f32() / steps.to_f32()), sag_at(a, b, sag, (i + 1).to_f32() / steps.to_f32()), r, r, 4u64) } }
+priv fn sag_at(a: bloodshot.V3, b: bloodshot.V3, sag: f32, t: f32) -> bloodshot.V3 { a.add(b.sub(a).mul(t)).sub(v(0.0, sag * 4.0 * t * (1.0 - t), 0.0)) }
+
+priv fn noren(x: f32, i: u64, a: f32, b: f32) -> bloodshot.V3 { v(x - 0.40 + 0.80 * a, 1.83 - 0.50 * (1.0 - b), 1.30 + 0.03 * sn(a * 9.0 + i.to_f32()) * (1.0 - b)) }
+// ------------------------------------------------------------------ the spa: a hot tub under the sky, a thatched pavilion beside it
+pub fn spa() -> Model {
+    let m = Model { name: "spa" }; let w = pot(); let bk = pot(); let r = pot(); let th = pot(); let cl = pot(); let gl = pot(); let rp = pot(); let wt = pot(); let lf = pot(); let ce = pot(); let pa = pot(); let ms = pot()
+    let y = 0.36f32
+    for i in 0..20 { let x = -2.375 + 0.25 * i.to_f32(); let e = 0.05 * (rnd(i + 3) - 0.5); cube(mut w.m, v(x, y - 0.035, e), v(0.238, 0.07, 3.30), 0.012); w.coat(mixc(0xB07A48, 0xD6A56C, rnd(i + 60)), rnd(i + 90)) }
+    for z in [-1.55f32, 1.55f32] { cube(mut w.m, v(0.0, y - 0.13, z), v(4.9, 0.12, 0.10), 0.015) }; for x in [-2.40f32, 2.40f32] { cube(mut w.m, v(x, y - 0.13, 0.0), v(0.10, 0.12, 3.0), 0.015) }; w.coat(0x7A4E2C, 0.5)
+    for x in [-2.3f32, -0.8, 0.8, 2.3] { for z in [-1.45f32, 1.45f32] { put_stone(mut r, 400 + (x * 10.0 + 40.0).to_u64() + (z + 2.0).to_u64(), v(x, -0.05, z), v(0.20, 0.30, 0.20), x * 50.0, 1u32, 0x8A8378) } }
+    for i in 0..2 { let k = i.to_f32(); cube(mut w.m, v(-0.35, 0.24 - 0.13 * k, 1.78 + 0.24 * k), v(1.10, 0.07, 0.27), 0.014); w.coat(0xC08C58, 0.4 + 0.3 * k); for s in [-0.45f32, 0.45f32] { cube(mut w.m, v(-0.35 + s, 0.03 - 0.13 * k, 1.78 + 0.24 * k), v(0.09, 0.40, 0.20), 0.01) }; w.coat(0x7A4E2C, 0.5) }
+    // the tub
+    let tx = -1.48f32; let tz = 0.10f32
+    for i in 0..15 { let a = i.to_f32() / 15.0 * TAU; let s = 0.20 + 0.05 * rnd(i + 500); let q = polar(a, 0.86, y + 0.13).add(v(tx, 0.0, tz)); put_stone(mut r, 510 + i * 7, q, v(s, 0.19 + 0.07 * rnd(i + 520), 0.17), a * 57.3, 1u32, if i % 3 == 0 { 0x6F6A66 } else { 0x9A9288 }) }
+    put(mut wt.m, turned(24u64, 0.0, [p(0.86, y + 0.19), p(0.60, y + 0.195), p(0.30, y + 0.20), p(0.0, y + 0.20)], 60.0), at(tx, 0.0, tz)); wt.wash(|q, n| ink(mixc(0xA8F0E4, 0x2FA7A8, ramp(0.85, 0.35, v(q.x - tx, 0.0, q.z - tz).length())), 1.0))
+    // bamboo spout with a boulder
+    put_stone(mut r, 640u64, v(tx - 0.30, y + 0.28, tz - 0.98), v(0.42, 0.46, 0.30), 20.0, 2u32, 0x7D7770); mossy(mut ms, stone(640u64, v(0.42, 0.46, 0.30), 2u32), turn(v(0.0, 1.0, 0.0), 20.0, v(tx - 0.30, y + 0.28, tz - 0.98)), 0.62, 0.035, 2.0)
+    stick(mut bk.m, v(tx - 0.12, y + 0.72, tz - 1.0), v(tx - 0.02, y + 0.52, tz - 0.42), 0.045, 0.045, 8u64); bk.clean(0xA9B65A, 0.6); stick(mut wt.m, v(tx - 0.02, y + 0.50, tz - 0.42), v(tx - 0.01, y + 0.20, tz - 0.36), 0.026, 0.040, 6u64); wt.wash(|q, n| ink(0xD8FFF8, 0.9))
+    // pavilion
+    let cx = 1.02f32; let px = 1.30f32
+    for x in [cx - px, cx + px] { for z in [-1.30f32, 1.22] { stick(mut bk.m, v(x, y, z), v(x, 1.98, z), 0.085, 0.070, 8u64); bk.clean(0x8A5A34, rnd((x * 7.0 + z * 3.0 + 20.0).to_u64())); stick(mut r.m, v(x, y - 0.01, z), v(x, y + 0.09, z), 0.15, 0.12, 8u64); r.coat(0x857D72, 0.5); for yy in [1.72f32, 1.76, 1.80] { stick(mut rp.m, v(x, yy - 0.018, z), v(x, yy + 0.018, z), 0.092, 0.092, 8u64) }; rp.clean(0xD8BC84, 0.5) } }
+    for z in [-1.30f32, 1.22] { beam(mut w.m, v(cx - px - 0.22, 1.90, z), v(cx + px + 0.22, 1.90, z), 0.11, 0.13, 0.02) }; for x in [cx - px, cx + px] { beam(mut w.m, v(x, 1.99, -1.52), v(x, 1.99, 1.44), 0.10, 0.12, 0.02) }; w.coat(0x7E5030, 0.6)
+    put(mut th.m, hip(1.78, 1.72, 0.62, 0.10, 1.90, 1.12, 1.35, 0.20, 4u64, 0.10, 9u64, 0.045), at(cx, 0.0, -0.04)); th.wash(|q, n| straw(q, n, 1.9, 3.1))
+    stick(mut th.m, v(cx - 0.74, 3.07, -0.04), v(cx + 0.74, 3.07, -0.04), 0.13, 0.13, 8u64); th.wash(|q, n| straw(q, v(0.0, 1.0, 0.0), 2.6, 3.0)); for i in 0..4 { let x = cx - 0.54 + 0.36 * i.to_f32(); stick(mut rp.m, v(x - 0.03, 3.07, -0.04), v(x + 0.03, 3.07, -0.04), 0.142, 0.142, 8u64) }; rp.clean(0x8C5A30, 0.5)
+    for s in [-1.0f32, 1.0f32] { beam(mut w.m, v(cx + s * 0.66, 2.90, -0.24), v(cx + s * 0.70, 3.40, 0.13), 0.05, 0.05, 0.01); beam(mut w.m, v(cx + s * 0.66, 2.90, 0.16), v(cx + s * 0.70, 3.40, -0.21), 0.05, 0.05, 0.01) }; w.clean(0x6A4024, 0.5)
+    // back screen: bamboo with glowing paper between
+    for i in 0..13 { let x = cx - 1.18 + 2.36 * i.to_f32() / 12.0; stick(mut bk.m, v(x, y, -1.32), v(x, 1.42 + 0.05 * sn(i.to_f32() * 2.0), -1.32), 0.038, 0.034, 6u64); bk.clean(mixc(0xC9B76A, 0x9FAE58, rnd(i + 700)), rnd(i + 720)) }; for yy in [0.70f32, 1.22] { stick(mut rp.m, v(cx - 1.25, yy, -1.275), v(cx + 1.25, yy, -1.275), 0.022, 0.022, 5u64) }; rp.clean(0x6A4024, 0.4)
+    // two daybeds, a pillow and a rolled towel on each
+    for i in 0..2 { let x = cx - 0.58 + 1.16 * i.to_f32(); cube(mut w.m, v(x, y + 0.17, -0.05), v(0.74, 0.07, 1.66), 0.02); for sx in [-0.30f32, 0.30] { for sz in [-0.72f32, 0.66] { cube(mut w.m, v(x + sx, y + 0.07, sz), v(0.08, 0.16, 0.08), 0.012) } }; w.clean(0x94603A, 0.6)
+        cube(mut cl.m, v(x, y + 0.26, -0.05), v(0.68, 0.12, 1.58), 0.045); cl.clean(0xF4EAD6, 0.5); cube(mut cl.m, v(x, y + 0.37, -0.62), v(0.48, 0.12, 0.28), 0.05); cl.clean(0xE0705A, 0.6); cube(mut cl.m, v(x, y + 0.327, 0.40), v(0.70, 0.018, 0.42), 0.006); cl.clean(if i == 0 { 0x3E9AA0 } else { 0xE8A23C }, 0.6); rolled(mut cl, v(x - 0.10, y + 0.39, 0.42), 0.065, 0.36, true, 0xFFF8EA); rolled(mut cl, v(x + 0.0, y + 0.39, 0.29), 0.065, 0.36, true, 0xFFF8EA) }
+    // the half curtain over the way in: the mark of a hot spring
+    for i in 0..3 { let x = cx - 0.84 + 0.84 * i.to_f32(); for j in 0..6 { let a0 = j.to_f32() / 6.0; let a1 = a0 + 0.16667; for (b0, b1) in [(0.0f32, 0.5f32), (0.5, 1.0)] { quad2(mut cl.m, noren(x, i, a0, b0), noren(x, i, a1, b0), noren(x, i, a1, b1), noren(x, i, a0, b1)) } }; cl.clean(0x28528A, 0.6) }
+    for i in 0..3 { let x = cx - 0.16 + 0.16 * i.to_f32(); let h = if i == 1 { 0.24 } else { 0.18f32 }; for k in 0..5 { let t = k.to_f32() / 5.0; let t2 = t + 0.2; beam(mut pa.m, v(x + 0.030 * sn(t * TAU), 1.52 + h * t, 1.345), v(x + 0.030 * sn(t2 * TAU), 1.52 + h * t2, 1.345), 0.045, 0.012, 0.003) } }; for k in 0..7 { let a0 = 3.1416 + k.to_f32() * 0.4488; let a1 = a0 + 0.4488; beam(mut pa.m, v(cx + 0.27 * cs(a0), 1.53 + 0.13 * sn(a0), 1.345), v(cx + 0.27 * cs(a1), 1.53 + 0.13 * sn(a1), 1.345), 0.05, 0.012, 0.003) }; pa.clean(0xFFF6E4, 0.7)
+    // rack of towels
+    for x in [-2.30f32, -0.75] { stick(mut bk.m, v(x, y, -1.42), v(x, 1.40, -1.42), 0.045, 0.038, 7u64) }; for yy in [1.32f32, 0.95] { stick(mut bk.m, v(-2.44, yy, -1.42), v(-0.61, yy, -1.42), 0.030, 0.030, 7u64) }; bk.clean(0xB9A655, 0.6)
+    towel(mut cl, v(-1.92, 1.33, -1.42), 0.44, 0.52, 0.42, 0xF7F0E2, 0xE05A4A); towel(mut cl, v(-1.14, 1.33, -1.42), 0.44, 0.60, 0.42, 0xF7F0E2, 0x2F8F98)
+    // stack of folded towels, bucket and dipper at the front
+    cube(mut w.m, v(-0.05, y + 0.22, 0.98), v(0.62, 0.05, 0.34), 0.012); for s in [-0.24f32, 0.24] { cube(mut w.m, v(-0.05 + s, y + 0.10, 0.98), v(0.05, 0.20, 0.28), 0.01) }; w.clean(0xA26C40, 0.7); for (i, c) in [(0u64, 0xFFF6E6u32), (1, 0xEFA04A), (2, 0xFFF6E6), (3, 0x3E9AA0)] { cube(mut cl.m, v(-0.17 + 0.01 * rnd(i + 5), y + 0.275 + 0.058 * i.to_f32(), 0.98), v(0.32, 0.054, 0.26), 0.024); cl.clean(c, 0.6) }; for i in 0..3 { rolled(mut cl, v(0.11 + 0.055 * (i % 2).to_f32(), y + 0.300 + 0.085 * (i / 2).to_f32(), 0.92 + 0.10 * (i % 2).to_f32()), 0.052, 0.26, true, 0xF6D9D0) }
+    put(mut w.m, turned(12u64, 0.0, [p(0.11, y), p(0.145, y + 0.20), p(0.125, y + 0.20), p(0.10, y + 0.05), p(0.0, y + 0.05)], 30.0), at(-0.52, 0.0, 0.62)); w.clean(0xCB9458, 0.7); for yy in [y + 0.05, y + 0.15] { stick(mut rp.m, v(-0.52, yy - 0.01, 0.62), v(-0.52, yy + 0.01, 0.62), 0.128 + (yy - y) * 0.10, 0.130 + (yy - y) * 0.10, 12u64) }; rp.clean(0x5A3A22, 0.5)
+    // light: two poles, a string between, two under the eave
+    for z in [-1.52f32, 1.48] { pipe(mut bk.m, [v(-2.38, y - 0.1, z), v(-2.40, 1.3, z), v(-2.34, 1.95, z), v(-2.08, 2.12, z)], 0.045, 0.028, 6u64, 4u64); bk.clean(0x8A5A34, 0.5); lantern(mut gl, mut rp, v(-2.08, 2.00, z), 0.17, 0.36) }
+    let a = v(-2.34, 1.98, 1.48); let b = v(cx - px, 1.86, 1.22); cable(mut rp.m, a, b, 0.22, 0.010, 10u64); rp.clean(0x5A4028, 0.5); for i in 1..5 { let q = sag_at(a, b, 0.22, i.to_f32() / 5.0); lantern(mut gl, mut rp, q.sub(v(0.0, 0.10, 0.0)), 0.075, 0.15) }
+    for (x, z) in [(cx - 1.62, 1.52f32), (cx + 1.62, 1.52), (cx + 1.62, -1.50)] { lantern(mut gl, mut rp, v(x, 1.94, z), 0.15, 0.32) }
+    // a pot of green by each post
+    for (x, z, s) in [(2.28f32, 1.42f32, 1u64), (-0.52, -1.40, 2)] { put(mut ce.m, turned(12u64, 0.0, [p(0.10, y), p(0.17, y + 0.16), p(0.15, y + 0.26), p(0.18, y + 0.29), p(0.17, y + 0.31), p(0.13, y + 0.29), p(0.0, y + 0.27)], 40.0), at(x, 0.0, z)); ce.clean(if s == 1 { 0x2E7F86 } else { 0xC8623A }, 0.6); rosette(mut lf, v(x, y + 0.27, z), 11u64, 0.46, 0.055, 1.1, s * 50, 0x2F5E2C, 0x9BC24E) }
+    m.pour("root", "wood", w); m.pour("root", "bark", bk); m.pour("root", "rock", r); m.pour("root", "thatch", th); m.pour("root", "cloth", cl); m.pour("root", "lantern", gl); m.pour("root", "rope", rp); m.pour("root", "water", wt); m.pour("root", "leaf", lf); m.pour("root", "ceramic", ce); m.pour("root", "paper", pa); m.pour("root", "moss", ms); m
+}
+
+// ------------------------------------------------------------------ a ring of mossy stones round a hot pool, open in the middle
+pub fn pool_edge() -> Model {
+    let m = Model { name: "pool_edge" }; let r = pot(); let ms = pot(); let g = pot(); let pe = pot(); let n = 17u64
+    for i in 0..n { let a = (i.to_f32() + 0.35 * (rnd(i + 11) - 0.5)) / n.to_f32() * TAU; let big = if i % 4 == 0 { 1.30 } else { 0.85 + 0.35 * rnd(i + 31) }; let rr = 1.66 + 0.10 * (rnd(i + 51) - 0.5); let s = v(0.34 * big, 0.30 * big + 0.08, 0.27 * big); let q = polar(a, rr, 0.05 + 0.03 * big); let seed = 900 + i * 17
+        put_stone(mut r, seed, q, s, a * 57.3 + 30.0 * (rnd(i + 71) - 0.5), 2u32, mixc(0x77716B, 0xA79C8C, rnd(i + 91))); mossy(mut ms, stone(seed, s, 2u32), turn(v(0.0, 1.0, 0.0), a * 57.3 + 30.0 * (rnd(i + 71) - 0.5), q), 0.55 + 0.35 * rnd(i + 111), 0.040, i.to_f32() * 3.1)
+        let b = a + 0.18; let k = 0.13 + 0.06 * rnd(i + 131); put_stone(mut r, seed + 5, polar(b, 1.42 + 0.03 * rnd(i), -0.02), v(k, k * 0.9, k), i.to_f32() * 70.0, 1u32, 0x6A645E); if i % 2 == 0 { put_stone(mut r, seed + 9, polar(b, 1.95, -0.03), v(k, k * 0.8, k), i.to_f32() * 40.0, 1u32, 0x8F8676) } }
+    for i in 0..5 { let a = i.to_f32() * 1.31 + 0.4; let q = polar(a, 1.90, 0.05); rosette(mut g, q, 9u64, 0.36, 0.028, 1.6, 60 + i * 9, 0x35642C, 0xA6CC58); if i % 2 == 0 { for k in 0..3 { let e = q.add(v(0.10 * (rnd(i * 5 + k) - 0.5), 0.34 + 0.08 * rnd(k + i), 0.12 * (rnd(i * 7 + k) - 0.5))); for j in 0..5 { let w = j.to_f32() * 1.2566; let d = v(sn(w) * 0.055, 0.022, cs(w) * 0.055); let s2 = v(cs(w) * 0.026, 0.0, -sn(w) * 0.026); quad2(mut pe.m, e, e.add(d.mul(0.6)).add(s2), e.add(d), e.add(d.mul(0.6)).sub(s2)) }; pe.wash(|p2, nn| ink(mixc(0xFFE27A, 0xF07FA0, ramp(0.0, 0.04, p2.sub(e).length())), 1.0)); stick(mut g.m, q, e, 0.008, 0.005, 4u64); g.clean(0x5C8A3A, 0.5) } } }
+    m.pour("root", "rock", r); m.pour("root", "moss", ms); m.pour("root", "grass", g); m.pour("root", "petal", pe); m
+}
+
+// ------------------------------------------------------------------ parts of buildings
+/// A window on a wall: the frame x sits in the middle of the sill, on the face of the wall, looking out along its Z.
+priv fn win(mut fr: Pot, mut gl: Pot, x: bloodshot.Transform3D, w: f32, h: f32, arch: bool, col: u32) {
+    let f = mesh(); let g = mesh(); let r = w * 0.5
+    for s in [-1.0f32, 1.0f32] { cube(mut f, v(s * (r + 0.03), h * 0.5, 0.02), v(0.065, h, 0.09), 0.0) }; cube(mut f, v(0.0, -0.035, 0.045), v(w + 0.22, 0.07, 0.15), 0.014)
+    bar(mut f, v(-0.014, 0.0, 0.0), v(0.014, h, 0.032), 0.0); bar(mut f, v(-r, h * 0.52 - 0.014, 0.0), v(r, h * 0.52 + 0.014, 0.032), 0.0)
+    quad(mut g, v(-r, 0.0, 0.012), v(r, 0.0, 0.012), v(r, h, 0.012), v(-r, h, 0.012))
+    if arch { for i in 0..6 { let a = i.to_f32() * 0.5236; let b = a + 0.5236; beam(mut f, v(cs(a) * (r + 0.03), h + sn(a) * (r + 0.03), 0.02), v(cs(b) * (r + 0.03), h + sn(b) * (r + 0.03), 0.02), 0.09, 0.065, 0.0); flat3(mut g, v(0.0, h, 0.012), v(cs(a) * r, h + sn(a) * r, 0.012), v(cs(b) * r, h + sn(b) * r, 0.012)) }; bar(mut f, v(-0.014, h, 0.0), v(0.014, h + r, 0.032), 0.0) } else { cube(mut f, v(0.0, h + 0.035, 0.03), v(w + 0.17, 0.07, 0.11), 0.014) }
+    put(mut fr.m, f, x); fr.clean(col, 0.6); let y0 = x.point(v(0.0, 0.0, 0.0)).y; put(mut gl.m, g, x); gl.wash(|q, n| ink(mixc(0xFFB64E, 0xFFE3A0, ramp(y0, y0 + h, q.y)), 1.0))
+}
+/// A plank door in a frame, origin at the middle of the step.
+priv fn door_on(mut wd: Pot, mut fr: Pot, mut br: Pot, x: bloodshot.Transform3D, w: f32, h: f32, col: u32, fcol: u32) {
+    let n = 4u64; for i in 0..n { let d = mesh(); let pw = w / n.to_f32(); cube(mut d, v(-w * 0.5 + pw * (i.to_f32() + 0.5), h * 0.5, 0.02), v(pw - 0.008, h, 0.05), 0.010); put(mut wd.m, d, x); wd.clean(col, rnd(i + 3)) }
+    let b = mesh(); for y in [h * 0.22, h * 0.78] { bar(mut b, v(-w * 0.45, y - 0.018, 0.04), v(w * 0.22, y + 0.018, 0.056), 0.0) }; put(mut b, bloodshot.Mesh3D.icosphere(0.030, 1u32), at(w * 0.34, h * 0.48, 0.07)); put(mut br.m, b, x); br.clean(0xD9A648, 0.6)
+    let f = mesh(); for s in [-1.0f32, 1.0f32] { cube(mut f, v(s * (w * 0.5 + 0.045), h * 0.5, 0.03), v(0.09, h, 0.12), 0.014) }; cube(mut f, v(0.0, h + 0.05, 0.04), v(w + 0.26, 0.10, 0.15), 0.016); put(mut fr.m, f, x); fr.clean(fcol, 0.6)
+}
+priv fn round(deg: f32, r: f32, y: f32) -> bloodshot.Transform3D { turn(v(0.0, 1.0, 0.0), deg, polar(deg * 0.017453292, r, y)) }
+priv fn flame(mut t: Pot, c: bloodshot.V3, r: f32, h: f32) { put(mut t.m, turned(7u64, 0.0, [p(0.0, 0.0), p(r * 0.8, h * 0.14), p(r, h * 0.32), p(r * 0.62, h * 0.62), p(r * 0.18, h * 0.88), p(0.0, h)], 60.0), at(c.x, c.y, c.z)); let y = c.y; t.wash(|q, n| ink(mixc(0xFFF0B8, 0xFF8A2A, ramp(y, y + h, q.y)), 1.0)) }
+priv fn ball(mut t: Pot, c: bloodshot.V3, r: f32, sub: u32, col: u32, k: f32) { put(mut t.m, bloodshot.Mesh3D.icosphere(r, sub), at(c.x, c.y, c.z)); let top = c.y; t.wash(|q, n| ink(shade(col, (0.78 + 0.26 * ramp(-0.8, 0.9, n.y)) * (0.9 + 0.2 * k)), 1.0)) }
+priv fn hoop(mut m: bloodshot.Mesh3D, c: bloodshot.V3, r: f32, th: f32, n: u64) { for i in 0..n { let a = i.to_f32() / n.to_f32() * TAU; let b = (i + 1).to_f32() / n.to_f32() * TAU; stick(mut m, polar(a, r, 0.0).add(c), polar(b, r, 0.0).add(c), th, th, 5u64) } }
+
+// ------------------------------------------------------------------ lighthouse
+priv fn girth(t: f32) -> f32 { 0.56 + 0.34 * std.f32.pow(1.0 - t, 1.7) }
+// pivot light 0 6.55 0
+pub fn lighthouse() -> Model {
+    let m = Model { name: "lighthouse" }; let pa = pot(); let r = pot(); let gl = pot(); let wd = pot(); let me = pot(); let br = pot(); let ms = pot()
+    for i in 0..9 { let a = i.to_f32() * 0.698 + 0.2; let s = 0.36 + 0.24 * rnd(i + 5); put_stone(mut r, 1200 + i * 17, polar(a, 1.34, 0.02), v(s, s * 0.8, s * 0.8), i.to_f32() * 77.0, 2u32, 0x6C6966); if i % 2 == 0 { mossy(mut ms, stone(1200 + i * 17, v(s, s * 0.8, s * 0.8), 2u32), turn(v(0.0, 1.0, 0.0), i.to_f32() * 77.0, polar(a, 1.34, 0.02)), 0.7, 0.03, i.to_f32()) } }
+    // plinth of dressed blocks
+    for j in 0..2 { let y = -0.02 + 0.30 * j.to_f32(); let rr = 1.12 - 0.10 * j.to_f32(); for i in 0..14 { let a = (i.to_f32() + 0.5 * j.to_f32()) / 14.0 * TAU; let k = rnd(i + j * 20 + 40); block(mut r.m, v(0.49 - 0.04 * j.to_f32(), 0.29, 0.34), 0.03, turn(v(0.0, 1.0, 0.0), a * 57.29578, polar(a, rr - 0.17, y + 0.06))); r.coat(mixc(0x8C857B, 0xB4AA9A, k), k) } }
+    put(mut r.m, turned(16u64, 0.0, [p(1.02, 0.44), p(1.00, 0.50), p(0.0, 0.50)], 30.0), at(0.0, 0.0, 0.0)); r.coat(0xB8AE9E, 0.6); stick(mut r.m, v(0.0, -0.4, 0.0), v(0.0, 0.1, 0.0), 1.0, 1.0, 14u64); r.coat(0x7C756C, 0.3)
+    // the tower, in a candy twist
+    let y0 = 0.50f32; let y1 = 5.55f32; let rows = 14u64
+    for q in 0..6 { for i in 0..5 { for j in 0..rows {
+        let t0 = j.to_f32() / rows.to_f32(); let t1 = (j + 1).to_f32() / rows.to_f32(); let base = (q.to_f32() + i.to_f32() / 5.0) / 6.0 * TAU; let wd2 = TAU / 30.0; let tw = 3.9f32; let r0 = girth(t0); let r1 = girth(t1); let ya = y0 + (y1 - y0) * t0; let yb = y0 + (y1 - y0) * t1
+        let n0 = polar(base + tw * t0, 1.0, 0.09).unit(); let n1 = polar(base + wd2 + tw * t0, 1.0, 0.09).unit(); let n2 = polar(base + wd2 + tw * t1, 1.0, 0.09).unit(); let n3 = polar(base + tw * t1, 1.0, 0.09).unit()
+        quadn(mut pa.m, polar(base + tw * t0, r0, ya), polar(base + wd2 + tw * t0, r0, ya), polar(base + wd2 + tw * t1, r1, yb), polar(base + tw * t1, r1, yb), n0, n1, n2, n3)
+    } }; let c = if q % 2 == 0 { 0xD2402Fu32 } else { 0xF6EEDEu32 }; pa.wash(|p2, n| ink(mixc(shade(c, tone(p2, n, 0.55)), 0x8A7458, 0.40 * ramp(1.5, 0.45, p2.y + 0.3 * fuzz(p2, 4.0)) + 0.10 * ramp(0.2, 0.7, fuzz(p2, 7.0))), 1.0)) }
+    put(mut pa.m, turned(20u64, 0.0, [p(0.92, 0.48), p(0.98, 0.52), p(0.98, 0.60), p(0.90, 0.66)], 40.0), at(0.0, 0.0, 0.0)); put(mut pa.m, turned(20u64, 0.0, [p(0.56, 5.46), p(0.64, 5.50), p(0.64, 5.58), p(0.58, 5.62), p(0.66, 5.74), p(0.88, 5.84)], 40.0), at(0.0, 0.0, 0.0)); pa.clean(0xF8F1E2, 0.6)
+    // gallery
+    put(mut me.m, turned(20u64, 0.0, [p(0.60, 5.83), p(0.98, 5.83), p(1.00, 5.86), p(1.00, 5.91), p(0.98, 5.93), p(0.40, 5.93)], 40.0), at(0.0, 0.0, 0.0)); me.clean(0x39444C, 0.7)
+    for i in 0..10 { let a = i.to_f32() / 10.0 * TAU; beam(mut pa.m, polar(a, 0.60, 5.60), polar(a, 0.92, 5.80), 0.06, 0.06, 0.0); stick(mut me.m, polar(a, 0.93, 5.92), polar(a, 0.93, 6.30), 0.018, 0.018, 5u64); put(mut me.m, bloodshot.Mesh3D.icosphere(0.036, 0u32), at(polar(a, 0.93, 0.0).x, 6.31, polar(a, 0.93, 0.0).z)) }; pa.clean(0xF8F1E2, 0.5); for y in [6.08f32, 6.27] { hoop(mut me.m, v(0.0, y, 0.0), 0.93, 0.014, 20u64) }; me.clean(0x39444C, 0.6)
+    // lantern room
+    put(mut pa.m, turned(8u64, 0.5, [p(0.52, 5.93), p(0.52, 6.18), p(0.55, 6.20), p(0.55, 6.24), p(0.0, 6.25)], 30.0), at(0.0, 0.0, 0.0)); pa.clean(0xD2402F, 0.6)
+    for i in 0..8 { let a = (i.to_f32() + 0.5) / 8.0 * TAU; let b = a + TAU / 8.0; beam(mut me.m, polar(a, 0.49, 6.22), polar(a, 0.49, 6.96), 0.045, 0.045, 0.0); stick(mut me.m, polar(a, 0.48, 6.25), polar(b, 0.48, 6.93), 0.010, 0.010, 4u64); stick(mut me.m, polar(b, 0.48, 6.25), polar(a, 0.48, 6.93), 0.010, 0.010, 4u64) }; me.clean(0x39444C, 0.7)
+    put(mut pa.m, turned(16u64, 0.0, [p(0.40, 6.93), p(0.64, 6.92), p(0.67, 6.95), p(0.66, 7.00), p(0.58, 7.05), p(0.50, 7.20), p(0.36, 7.36), p(0.20, 7.47), p(0.13, 7.52), p(0.13, 7.58), p(0.0, 7.60)], 36.0), at(0.0, 0.0, 0.0)); pa.clean(0xD2402F, 0.7)
+    ball(mut br, v(0.0, 7.66, 0.0), 0.095, 2u32, 0xE8B54E, 0.6); stick(mut br.m, v(0.0, 7.70, 0.0), v(0.0, 8.04, 0.0), 0.016, 0.008, 5u64); beam(mut br.m, v(-0.24, 7.86, 0.0), v(0.20, 7.86, 0.0), 0.016, 0.016, 0.003); put(mut br.m, slab([pt(0.14, 7.79), pt(0.30, 7.86), pt(0.14, 7.93)], 0.02, 0.004), at(0.0, 0.0, 0.0)); put(mut br.m, slab([pt(-0.32, 7.78), pt(-0.20, 7.80), pt(-0.14, 7.86), pt(-0.20, 7.92), pt(-0.32, 7.94), pt(-0.27, 7.86)], 0.02, 0.004), at(0.0, 0.0, 0.0)); br.clean(0xE0AC48, 0.6)
+    // the great lens
+    let ln = pot(); let lb = pot(); put(mut ln.m, turned(12u64, 0.0, [p(0.10, 6.28), p(0.17, 6.36), p(0.21, 6.48), p(0.22, 6.57), p(0.21, 6.66), p(0.17, 6.78), p(0.10, 6.86)], 50.0), at(0.0, 0.0, 0.0)); for s in [-1.0f32, 1.0f32] { put(mut ln.m, turned(14u64, 0.0, [p(0.18, 0.0), p(0.15, 0.06), p(0.08, 0.10), p(0.0, 0.115)], 60.0), turn(v(1.0, 0.0, 0.0), 90.0 * s, v(0.0, 6.57, 0.19 * s))) }; ln.wash(|q, n| ink(mixc(0xFFF4C8, 0xFFC050, ramp(0.0, 0.32, std.f32.abs(q.y - 6.57))), 1.0))
+    for y in [6.28f32, 6.86] { stick(mut lb.m, v(0.0, y - 0.025, 0.0), v(0.0, y + 0.025, 0.0), 0.15, 0.15, 12u64) }; stick(mut lb.m, v(0.0, 6.20, 0.0), v(0.0, 6.27, 0.0), 0.08, 0.08, 8u64); for s in [-1.0f32, 1.0f32] { put(mut lb.m, turned(14u64, 0.0, [p(0.19, -0.03), p(0.215, -0.01), p(0.205, 0.025), p(0.175, 0.02)], 40.0), turn(v(1.0, 0.0, 0.0), 90.0 * s, v(0.0, 6.57, 0.19 * s))) }; lb.clean(0xE0AC48, 0.6)
+    // door, steps, windows
+    door_on(mut wd, mut pa, mut br, round(0.0, 0.93, 0.50), 0.50, 0.92, 0x2E6F86, 0xF8F1E2); beam(mut pa.m, v(0.0, 1.56, 0.90), v(0.0, 1.50, 1.24), 0.86, 0.06, 0.015); pa.clean(0xD2402F, 0.7); for s in [-0.33f32, 0.33] { beam(mut pa.m, v(s, 1.22, 0.94), v(s, 1.48, 1.18), 0.05, 0.05, 0.01) }; pa.clean(0xF8F1E2, 0.5)
+    for i in 0..3 { let k = i.to_f32(); cube(mut r.m, v(0.0, 0.32 - 0.16 * k, 1.12 + 0.18 * k), v(0.86 + 0.10 * k, 0.17, 0.34), 0.025); r.coat(0xBDB3A2, 0.4 + 0.2 * k) }
+    for (d, y) in [(28.0f32, 2.05f32), (-22.0, 3.15), (24.0, 4.25), (150.0, 2.4), (205.0, 3.9), (95.0, 3.3)] { let t = (y - y0) / (y1 - y0); win(mut pa, mut gl, round(d, girth(t + 0.03) - 0.012, y), 0.22, 0.26, true, 0xF8F1E2) }
+    lantern(mut gl, mut me, v(0.0, 1.46, 1.16), 0.07, 0.15)
+    // the keeper's lean-to
+    let hx = 1.28f32; let pl = 0.98f32; cube(mut pa.m, v(hx, 0.40, -0.10), v(1.16, 1.30, 1.10), 0.03); pa.coat(0xEFE3CB, 0.6); for i in 0..2 { let s = if i == 0 { 1.0f32 } else { -1.0f32 }; put(mut pa.m, slab([pt(-0.55, 0.0), pt(0.55, 0.0), pt(0.0, 0.40)], 0.04, 0.0), turn(v(0.0, 1.0, 0.0), 90.0, v(hx + 0.555, 1.04, -0.10))); if s > 2.0 { pa.coat(0, 0.0) } }; pa.coat(0xEFE3CB, 0.6)
+    let ht = pot(); shingles(mut ht, v(0.66, pl - 0.02, 0.56), v(1.30, 0.0, 0.0), v(0.0, 0.50, -0.66), 5u64, 6u64, 0.045, 0x3F6E86, 0x5D93A6, 41u64); shingles(mut ht, v(1.96, pl - 0.02, -0.76), v(-1.30, 0.0, 0.0), v(0.0, 0.50, 0.66), 5u64, 6u64, 0.045, 0x3F6E86, 0x5D93A6, 91u64); beam(mut ht.m, v(0.64, 1.485, -0.10), v(1.99, 1.485, -0.10), 0.10, 0.07, 0.015); ht.clean(0x365F74, 0.5)
+    win(mut pa, mut gl, at(hx + 0.10, 0.50, 0.452), 0.34, 0.30, false, 0xF8F1E2); win(mut pa, mut gl, turn(v(0.0, 1.0, 0.0), 90.0, v(hx + 0.582, 0.50, -0.10)), 0.32, 0.30, false, 0xF8F1E2); cube(mut r.m, v(hx + 0.32, 1.50, -0.36), v(0.20, 0.60, 0.20), 0.02); r.clean(0xA8664A, 0.5); cube(mut r.m, v(hx + 0.32, 1.80, -0.36), v(0.26, 0.07, 0.26), 0.02); r.clean(0xC8B8A0, 0.5)
+    m.pour("root", "paint", pa); m.pour("root", "rock", r); m.pour("root", "lantern", gl); m.pour("root", "wood", wd); m.pour("root", "metal", me); m.pour("root", "brass", br); m.pour("root", "moss", ms); m.pour("root", "ceramic", ht); m.pour("light", "lantern", ln); m.pour("light", "brass", lb); m
+}
+
+// ------------------------------------------------------------------ windmill
+priv fn spun(a: f32, r: f32, w: f32, z: f32) -> bloodshot.V3 { v(-sn(a) * r + cs(a) * w, 3.40 + cs(a) * r + sn(a) * w, z) }
+// pivot spin 0 3.40 1.20   turns about Z
+pub fn windmill() -> Model {
+    let m = Model { name: "windmill" }; let pa = pot(); let r = pot(); let wd = pot(); let gl = pot(); let br = pot(); let cl = pot(); let rp = pot()
+    // stone foot
+    for j in 0..3 { let y = 0.0 + 0.26 * j.to_f32(); let rr = 1.14 - 0.035 * j.to_f32(); for i in 0..13 { let a = (i.to_f32() + 0.5 * (j % 2).to_f32()) / 13.0 * TAU; let k = rnd(i + j * 20 + 340); block(mut r.m, v(0.54 - 0.02 * j.to_f32(), 0.25, 0.30), 0.045, turn(v(0.0, 1.0, 0.0), a * 57.29578, polar(a, rr - 0.15 + 0.03 * k, y))); r.coat(mixc(0x857B6C, 0xB9A88E, k), k) } }; stick(mut r.m, v(0.0, -0.4, 0.0), v(0.0, 0.62, 0.0), 0.96, 0.92, 13u64); r.coat(0x6E6558, 0.3)
+    // clapboard tower, eight-sided
+    let rows = 13u64; for j in 0..rows { let t0 = j.to_f32() / rows.to_f32(); let t1 = (j + 1).to_f32() / rows.to_f32(); let a = 1.02 - 0.34 * t0 + 0.06 * t0 * t0; let b = 1.02 - 0.34 * t1 + 0.06 * t1 * t1; put(mut pa.m, turned(8u64, 0.5, [p(a - 0.01, 0.62 + 2.40 * t0 - 0.01), p(a + 0.028, 0.62 + 2.40 * t0 - 0.012), p(b, 0.62 + 2.40 * t1)], 20.0), at(0.0, 0.0, 0.0)); let k = rnd(j + 70); pa.wash(|q, n| ink(mixc(shade(0xF3E8D0, tone(q, n, k)), 0x9A7F5C, 0.45 * ramp(1.4, 0.55, q.y) + (if n.y < -0.5 { 0.4 } else { 0.0 })), 1.0)) }
+    for i in 0..8 { let a = (i.to_f32() + 0.5) / 8.0 * TAU; beam(mut wd.m, polar(a, 1.03, 0.60), polar(a, 0.755, 3.02), 0.085, 0.085, 0.015) }; wd.clean(0x8A5A36, 0.5)
+    // the stage
+    for i in 0..24 { let a = (i.to_f32() + 0.5) / 24.0 * TAU; block(mut wd.m, v(0.355, 0.05, 0.66), 0.010, turn(v(0.0, 1.0, 0.0), a * 57.29578, polar(a, 1.24, 1.12))); wd.clean(mixc(0xA8744A, 0xCB9A66, rnd(i + 20)), rnd(i + 44)) }
+    for i in 0..8 { let a = (i.to_f32() + 0.5) / 8.0 * TAU; let b = a + TAU / 8.0; beam(mut wd.m, polar(a, 0.98, 0.66), polar(a, 1.46, 1.08), 0.07, 0.07, 0.0); beam(mut wd.m, polar(a, 1.50, 1.10), polar(a, 1.50, 1.52), 0.055, 0.055, 0.0); beam(mut wd.m, polar(a, 1.50, 1.50), polar(b, 1.50, 1.50), 0.055, 0.045, 0.0); stick(mut wd.m, polar(a, 1.50, 1.32), polar(b, 1.50, 1.32), 0.014, 0.014, 4u64) }; wd.clean(0x8A5A36, 0.6)
+    // the cap
+    let cp = turned(14u64, 0.0, [p(0.60, 2.98), p(0.86, 2.97), p(0.90, 3.02), p(0.87, 3.10), p(0.84, 3.30), p(0.77, 3.58), p(0.62, 3.88), p(0.40, 4.12), p(0.20, 4.26), p(0.12, 4.36), p(0.12, 4.42), p(0.0, 4.44)], 34.0); put(mut pa.m, bend(cp, 34.0, |q| v(q.x, q.y, q.z * 1.12)), at(0.0, 0.0, 0.0)); pa.wash(|q, n| ink(shade(mixc(0x2C7C80, 0x55AFA6, ramp(3.0, 4.3, q.y) + 0.25 * fuzz(q, 5.0)), if n.y < -0.4 { 0.6 } else { 1.0 }), 1.0)); hoop(mut wd.m, v(0.0, 3.04, 0.0), 0.92, 0.035, 14u64); wd.clean(0x8A5A36, 0.6); ball(mut br, v(0.0, 4.50, 0.0), 0.085, 1u32, 0xE8B54E, 0.6)
+    cube(mut wd.m, v(0.0, 3.40, 0.86), v(0.44, 0.44, 0.24), 0.04); wd.clean(0x9A6A42, 0.6); stick(mut wd.m, v(0.0, 3.40, 0.80), v(0.0, 3.40, 1.13), 0.085, 0.085, 8u64); wd.clean(0x6A4428, 0.6)
+    // the sails
+    let sw = pot(); let sc = pot(); let sb = pot()
+    for i in 0..4 { let a = i.to_f32() * TAU / 4.0 + 0.42; beam(mut sw.m, spun(a, 0.0, 0.0, 1.20), spun(a, 1.86, 0.0, 1.20), 0.075, 0.075, 0.014); sw.clean(0x7A4C2C, 0.6)
+        for w in [0.24f32, 0.47] { beam(mut sw.m, spun(a, 0.44, w, 1.21 - 0.10 * w), spun(a, 1.82, w, 1.21 - 0.10 * w), 0.030, 0.030, 0.0) }; for k in 0..7 { let rr = 0.46 + 0.225 * k.to_f32(); beam(mut sw.m, spun(a, rr, -0.05, 1.205), spun(a, rr, 0.49, 1.16), 0.028, 0.028, 0.0) }; sw.clean(0x9C6B40, 0.6)
+        for k in 0..6 { let r0 = 0.47 + 0.225 * k.to_f32(); let r1 = r0 + 0.225; for j in 0..3 { let w0 = 0.03 + 0.15 * j.to_f32(); let w1 = w0 + 0.15; let z0 = 1.180 - 0.10 * w0 - 0.045 * sn(w0 / 0.48 * 3.14); let z1 = 1.180 - 0.10 * w1 - 0.045 * sn(w1 / 0.48 * 3.14); quad2(mut sc.m, spun(a, r0, w0, z0), spun(a, r0, w1, z1), spun(a, r1, w1, z1), spun(a, r1, w0, z0)) }; sc.clean(if k == 5 || k == 3 { 0xE2673C } else { 0xFBF1DC }, 0.6) } }
+    stick(mut sb.m, v(0.0, 3.40, 1.10), v(0.0, 3.40, 1.29), 0.15, 0.13, 10u64); put(mut sb.m, bloodshot.Mesh3D.icosphere(0.095, 1u32), at(0.0, 3.40, 1.29)); sb.clean(0xE0AC48, 0.6)
+    // door, windows, sacks of flour
+    door_on(mut wd, mut pa, mut br, at(0.0, 0.02, 1.13), 0.52, 0.86, 0x2C7C80, 0xF3E8D0); cube(mut r.m, v(0.0, -0.04, 1.36), v(0.90, 0.14, 0.42), 0.03); r.coat(0xB9A88E, 0.6)
+    for (d, y, w) in [(0.0f32, 1.42f32, 0.30f32), (0.0, 2.28, 0.24), (90.0, 1.75, 0.26), (-90.0, 1.75, 0.26), (180.0, 1.60, 0.28), (45.0, 2.30, 0.22), (-45.0, 2.30, 0.22)] { let t = (y + 0.12 - 0.62) / 2.40; win(mut pa, mut gl, round(d, (1.02 - 0.34 * t + 0.06 * t * t) * 0.924 + 0.016, y), w, 0.28, true, 0x2C7C80) }
+    for (x, z, s) in [(0.62f32, 1.36f32, 1.0f32), (0.90, 1.18, 0.9), (0.74, 1.62, 0.8)] { put(mut cl.m, turned(8u64, 0.0, [p(0.0, -0.02), p(0.13 * s, 0.0), p(0.165 * s, 0.10 * s), p(0.15 * s, 0.24 * s), p(0.055 * s, 0.32 * s), p(0.095 * s, 0.38 * s), p(0.0, 0.36 * s)], 60.0), at(x, 0.0, z)); cl.coat(0xE6D3AC, s - 0.4) }; for (x, z, s) in [(0.62f32, 1.36f32, 1.0f32), (0.90, 1.18, 0.9), (0.74, 1.62, 0.8)] { stick(mut rp.m, v(x, 0.305 * s, z), v(x, 0.335 * s, z), 0.068 * s, 0.068 * s, 6u64) }; rp.clean(0x8A5A34, 0.5); lantern(mut gl, mut rp, v(0.0, 1.08, 1.60), 0.08, 0.17)
+    m.pour("root", "paint", pa); m.pour("root", "rock", r); m.pour("root", "wood", wd); m.pour("root", "lantern", gl); m.pour("root", "brass", br); m.pour("root", "cloth", cl); m.pour("root", "rope", rp); m.pour("spin", "wood", sw); m.pour("spin", "cloth", sc); m.pour("spin", "brass", sb); m
+}
+
+// ------------------------------------------------------------------ shrine: somebody carved you, smiling
+priv fn blossom(mut t: Pot, c: bloodshot.V3, r: f32, i: u64) { let col = if i % 3 == 0 { 0xFF6F91u32 } else if i % 3 == 1 { 0xFFC94D } else { 0xFFF3EA }; put(mut t.m, bloodshot.Mesh3D.icosphere(r, 0u32), turn(v(0.3, 1.0, 0.2).unit(), i.to_f32() * 67.0, c)); t.wash(|q, n| ink(shade(col, 0.86 + 0.16 * n.y), 1.0)) }
+priv fn candle(mut wx: Pot, mut fl: Pot, c: bloodshot.V3, r: f32, h: f32) { put(mut wx.m, turned(7u64, 0.0, [p(r * 1.5, 0.0), p(r * 1.25, 0.012), p(r, 0.03), p(r * 0.94, h), p(0.0, h - 0.012)], 40.0), at(c.x, c.y, c.z)); wx.clean(0xFBF0D6, 0.7); flame(mut fl, v(c.x, c.y + h, c.z), r * 0.62, r * 2.6) }
+priv fn on_cone(a: f32, y: f32, out: f32) -> bloodshot.V3 { let t = (y - 0.54) / 1.72; polar(a, 0.76 - 0.62 * t + 0.16 * t * t + out, y).add(v(0.0, 0.0, -0.30)) }
+pub fn shrine() -> Model {
+    let m = Model { name: "shrine" }; let b = pot(); let r = pot(); let mg = pot(); let fl = pot(); let wx = pot(); let pe = pot(); let wd = pot(); let fr = pot(); let lf = pot(); let ob = pot(); let ms = pot(); let rp = pot(); let ce = pot()
+    for j in 0..3 { let k = j.to_f32(); let w = 2.50 - 0.42 * k; let y = 0.09 + 0.18 * k; let n = 5u64 - j; cube(mut b.m, v(0.0, y - 0.12, 0.0), v(w - 0.16, 0.36, w - 0.16), 0.02); b.coat(0x57524F, 0.4); for i in 0..n { let c = (i.to_f32() + 0.5) / n.to_f32() * w - w * 0.5; let l = w / n.to_f32() - 0.012; for sd in 0..4 { if (sd != 2 || j == 2) && !(i == 0 && sd > 1) { let z = w * 0.5 - 0.15; let q = if sd == 0 { v(c, y, z) } else if sd == 1 { v(z, y, -c) } else if sd == 2 { v(-c, y, -z) } else { v(-z, y, c) }; let id = rnd(i + sd * 7 + j * 29); block(mut b.m, v(l, 0.185 + 0.012 * id, 0.31), 0.028, turn(v(0.0, 1.0, 0.0), 90.0 * sd.to_f32(), q)); b.coat(mixc(0x6A6460, 0x958C84, id), id) } } } }
+    for (x, z, k) in [(-1.30f32, 0.95f32, 0.24f32), (1.34, -0.85, 0.30), (-1.20, -1.10, 0.34), (1.25, 1.12, 0.17)] { let id = 1500 + (k * 100.0).to_u64(); put_stone(mut r, id, v(x, 0.0, z), v(k, k * 0.8, k), k * 900.0, 2u32, 0x7D7670); mossy(mut ms, stone(id, v(k, k * 0.8, k), 2u32), turn(v(0.0, 1.0, 0.0), k * 900.0, v(x, 0.0, z)), 0.6, 0.03, k * 9.0) }
+    // the idol: a little volcano, pleased with the attention
+    let o: Vec<bloodshot.Profile3D> = []; for i in 0..9 { let t = i.to_f32() / 8.0; o.push(p(0.76 - 0.62 * t + 0.16 * t * t, 0.54 + 1.72 * t)) }; o.push(p(0.25, 2.30)); o.push(p(0.19, 2.26)); o.push(p(0.17, 2.14))
+    put(mut r.m, bend(turned(18u64, 0.0, o.view_of(), 40.0), 40.0, |q| { let a = std.f32.atan2(q.x, q.z); let k = 1.0 + 0.045 * sn(a * 7.0 + 0.8) * ramp(0.9, 2.2, q.y) * ramp(-0.4, 0.4, std.f32.abs(a) - 0.6) + 0.02 * fuzz(q, 6.0); v(q.x * k, q.y, q.z * k) }), at(0.0, 0.0, -0.30)); r.wash(|q, n| ink(shade(mixc(0x6E625C, 0xA8978A, ramp(0.5, 2.0, q.y) * 0.6 + 0.25 + 0.3 * fuzz(q, 4.0)), 0.92 + 0.12 * n.y), 1.0))
+    put(mut mg.m, turned(12u64, 0.0, [p(0.21, 2.20), p(0.14, 2.245), p(0.0, 2.26)], 60.0), at(0.0, 0.0, -0.30)); for (a, l) in [(-0.62f32, 0.62f32), (0.30, 0.34), (1.0, 0.75), (2.4, 0.6), (3.6, 0.8), (-1.5, 0.45)] { pipe(mut mg.m, [on_cone(a, 2.30, -0.04), on_cone(a, 2.24, 0.02), on_cone(a + 0.05, 2.24 - l * 0.5, 0.012), on_cone(a + 0.02, 2.24 - l, 0.012)], 0.045, 0.060, 6u64, 3u64); put(mut mg.m, bloodshot.Mesh3D.icosphere(0.068, 1u32), at(on_cone(a + 0.02, 2.24 - l, 0.0).x, 2.24 - l, on_cone(a + 0.02, 2.24 - l, 0.0).z)) }; mg.wash(|q, n| ink(mixc(0xFF6A1F, 0xFFC247, ramp(1.7, 2.28, q.y)), 0.9))
+    for s in [-1.0f32, 1.0f32] { let e: Vec<bloodshot.V3> = []; for i in 0..5 { let u = i.to_f32() / 4.0; e.push(on_cone(s * (0.24 + 0.36 * u), 1.50 + 0.085 * sn(u * 3.1416), 0.012)) }; pipe(mut ob.m, e.view_of(), 0.026, 0.026, 6u64, 2u64); put(mut pe.m, bloodshot.Mesh3D.icosphere(1.0, 1u32), bloodshot.Transform3D { x: v(0.085, 0.0, 0.0), y: v(0.0, 0.060, 0.0), z: v(0.0, 0.0, 0.03), origin: on_cone(s * 0.62, 1.36, -0.005) }) }; pe.clean(0xF0807A, 0.6)
+    let sm: Vec<bloodshot.V3> = []; for i in 0..7 { let u = i.to_f32() / 6.0; sm.push(on_cone(-0.24 + 0.48 * u, 1.36 - 0.10 * sn(u * 3.1416), 0.012)) }; pipe(mut ob.m, sm.view_of(), 0.026, 0.026, 6u64, 2u64); ob.clean(0x241E22, 0.6)
+    for i in 0..24 { let a = i.to_f32() / 24.0 * TAU; let q = on_cone(a, 1.10 - 0.10 * cs(a), 0.045); blossom(mut pe, q, 0.072, i) }
+    // the altar table
+    cube(mut b.m, v(0.0, 0.98, 0.66), v(1.36, 0.13, 0.52), 0.035); b.clean(0xA79C90, 0.6); for x in [-0.46f32, 0.46] { cube(mut b.m, v(x, 0.72, 0.66), v(0.24, 0.42, 0.38), 0.03) }; b.clean(0x7D746C, 0.5); cube(mut rp.m, v(0.0, 1.047, 0.66), v(0.50, 0.012, 0.60), 0.004); cube(mut rp.m, v(0.0, 0.90, 0.945), v(0.50, 0.30, 0.012), 0.004); rp.clean(0xD8583E, 0.6); for i in 0..5 { cube(mut fr.m, v(-0.2 + 0.1 * i.to_f32(), 0.80, 0.955), v(0.05, 0.05, 0.01), 0.003) }; fr.clean(0xFFD25E, 0.7)
+    // the offerings
+    put(mut ce.m, turned(12u64, 0.0, [p(0.07, 1.05), p(0.09, 1.07), p(0.20, 1.15), p(0.21, 1.17), p(0.18, 1.165), p(0.0, 1.10)], 40.0), at(0.02, 0.0, 0.68)); ce.clean(0x2E8C92, 0.7); for (x, y, z, k, c) in [(-0.06f32, 1.19f32, 0.70f32, 0.075f32, 0xF2A13Au32), (0.09, 1.19, 0.74, 0.070, 0xE2563C), (0.05, 1.19, 0.60, 0.072, 0xF6C945), (0.03, 1.29, 0.68, 0.066, 0xF2843A)] { ball(mut fr, v(x, y, z), k, 1u32, c, 0.7) }
+    put(mut fr.m, turned(9u64, 0.0, [p(0.05, 1.045), p(0.10, 1.10), p(0.115, 1.20), p(0.10, 1.31), p(0.05, 1.36), p(0.0, 1.365)], 50.0), at(-0.42, 0.0, 0.62)); fr.wash(|q, n| ink(mixc(0xC9791F, 0xF5C24A, 0.5 + 0.5 * sn(q.y * 60.0 + std.f32.atan2(q.x + 0.42, q.z - 0.62) * 5.0)), 1.0)); rosette(mut lf, v(-0.42, 1.34, 0.62), 8u64, 0.21, 0.028, 1.9, 31u64, 0x2F6B34, 0x8CC05A); for (x, z) in [(0.36f32, 0.78f32), (0.44, 0.60)] { ball(mut wd, v(x, 1.12, z), 0.085, 1u32, 0x7A4E2E, 0.6) }
+    for (x, y, z, h) in [(-0.62f32, 1.045f32, 0.78f32, 0.20f32), (-0.22, 1.045, 0.84, 0.12), (0.60, 1.045, 0.82, 0.24), (0.26, 1.045, 0.86, 0.10), (-0.70, 0.54, 0.62, 0.26), (0.72, 0.54, 0.66, 0.18), (-0.86, 0.36, 0.92, 0.16), (0.90, 0.36, 0.86, 0.24), (-1.06, 0.18, 1.12, 0.13), (0.62, 0.18, 1.12, 0.18), (-0.62, 0.18, 1.14, 0.20)] { candle(mut wx, mut fl, v(x, y, z), 0.045, h) }
+    // two posts with fire bowls and a garland between
+    for s in [-1.0f32, 1.0f32] { put(mut wd.m, turned(8u64, 0.5, [p(0.13, 0.10), p(0.13, 0.70), p(0.105, 0.74), p(0.13, 0.80), p(0.13, 1.30), p(0.105, 1.34), p(0.13, 1.40), p(0.13, 1.95), p(0.10, 2.00), p(0.12, 2.45), p(0.0, 2.45)], 30.0), at(s * 0.98, 0.0, -0.62)); wd.wash(|q, n| { let k = sn(q.y * 10.5); ink(shade(if k > 0.55 { 0xC8503A } else { 0x8A5836 }, 0.9 + 0.12 * fuzz(q, 7.0)), 1.0) }); put(mut b.m, turned(9u64, 0.0, [p(0.08, 2.43), p(0.20, 2.54), p(0.24, 2.66), p(0.20, 2.665), p(0.0, 2.60)], 34.0), at(s * 0.98, 0.0, -0.62)); b.clean(0x4E4846, 0.6); flame(mut fl, v(s * 0.98, 2.60, -0.62), 0.15, 0.42); flame(mut fl, v(s * 0.98 + 0.07, 2.60, -0.56), 0.08, 0.26); flame(mut fl, v(s * 0.98 - 0.08, 2.60, -0.60), 0.07, 0.22) }
+    let ga = v(-0.98, 2.38, -0.48); let gb = v(0.98, 2.38, -0.48); for i in 0..23 { let q = sag_at(ga, gb, -0.24, (i.to_f32() + 0.5) / 23.0); blossom(mut pe, q, 0.066, i) }; for s in [-1.0f32, 1.0f32] { for i in 0..8 { blossom(mut pe, v(s * (0.98 + 0.02 * sn(i.to_f32())), 2.30 - 0.105 * i.to_f32(), -0.46), 0.060 - 0.002 * i.to_f32(), i + 1) } }
+    m.pour("root", "basalt", b); m.pour("root", "rock", r); m.pour("root", "magma", mg); m.pour("root", "lantern", fl); m.pour("root", "paper", wx); m.pour("root", "petal", pe); m.pour("root", "wood", wd); m.pour("root", "fruit", fr); m.pour("root", "leaf", lf); m.pour("root", "obsidian", ob); m.pour("root", "moss", ms); m.pour("root", "cloth", rp); m.pour("root", "ceramic", ce); m
+}
+
+// ------------------------------------------------------------------ gift shop
+priv fn stripes(mut t: Pot, x0: f32, x1: f32, y0: f32, z0: f32, y1: f32, z1: f32, n: u64, c0: u32, c1: u32) { // an awning, scalloped at the front
+    for i in 0..n { let a = x0 + (x1 - x0) * i.to_f32() / n.to_f32(); let b = x0 + (x1 - x0) * (i + 1).to_f32() / n.to_f32(); let c = (a + b) * 0.5; quad2(mut t.m, v(a, y1, z1), v(b, y1, z1), v(b, y0, z0), v(a, y0, z0)); quad2(mut t.m, v(a, y1 - 0.08, z1 + 0.012), v(b, y1 - 0.08, z1 + 0.012), v(b, y1, z1), v(a, y1, z1)); let w = (b - a) * 0.5; quad2(mut t.m, v(c - w * 0.55, y1 - 0.15, z1 + 0.014), v(c + w * 0.55, y1 - 0.15, z1 + 0.014), v(b, y1 - 0.08, z1 + 0.012), v(a, y1 - 0.08, z1 + 0.012)); t.clean(if i % 2 == 0 { c0 } else { c1 }, 0.6) }
+}
+priv fn tiny(mut t: Pot, c: bloodshot.V3, k: f32, col: u32) { put(mut t.m, turned(7u64, 0.0, [p(k, 0.0), p(k * 0.62, k * 0.6), p(k * 0.34, k * 1.25), p(k * 0.18, k * 1.15), p(0.0, k * 1.1)], 40.0), at(c.x, c.y, c.z)); let y = c.y; t.wash(|q, n| ink(if q.y > y + k * 0.8 { 0xFF6A30 } else { col }, 1.0)) }
+priv fn stroke_word(mut m: bloodshot.Mesh3D, w: str, x0: f32, y0: f32, s: f32, z: f32, t: f32) {
+    let x = x0; for c in w.chars() { let g: Vec<(f32, f32, f32, f32)> = []; let adv = 0.78f32
+        if c == 'L' { g.push((0.0, 1.0, 0.0, 0.0)); g.push((0.0, 0.0, 0.5, 0.0)); adv = 0.70 } else if c == 'A' { g.push((0.0, 0.0, 0.3, 1.0)); g.push((0.3, 1.0, 0.6, 0.0)); g.push((0.12, 0.36, 0.48, 0.36)) } else if c == 'V' { g.push((0.0, 1.0, 0.3, 0.0)); g.push((0.3, 0.0, 0.6, 1.0)) } else if c == 'I' { g.push((0.1, 0.0, 0.1, 1.0)); adv = 0.42 } else if c == 'B' { g.push((0.0, 0.0, 0.0, 1.0)); g.push((0.0, 1.0, 0.4, 0.85)); g.push((0.4, 0.85, 0.4, 0.65)); g.push((0.4, 0.65, 0.0, 0.5)); g.push((0.0, 0.5, 0.46, 0.34)); g.push((0.46, 0.34, 0.46, 0.14)); g.push((0.46, 0.14, 0.0, 0.0)) } else if c == 'C' { g.push((0.5, 0.86, 0.26, 1.0)); g.push((0.26, 1.0, 0.0, 0.75)); g.push((0.0, 0.75, 0.0, 0.25)); g.push((0.0, 0.25, 0.26, 0.0)); g.push((0.26, 0.0, 0.5, 0.14)) }
+        for (a, b, d, e) in g { let q0 = v(x + a * s, y0 + b * s, z); let q1 = v(x + d * s, y0 + e * s, z); let u = q1.sub(q0).unit().mul(t * 0.35); beam(mut m, q0.sub(u), q1.add(u), t, 0.03, 0.0) }; x += adv * s }
+}
+pub fn giftshop() -> Model {
+    let m = Model { name: "giftshop" }; let pa = pot(); let wd = pot(); let cl = pot(); let gl = pot(); let br = pot(); let ce = pot(); let gs = pot(); let pp = pot(); let rp = pot(); let r = pot(); let me = pot()
+    for i in 0..13 { cube(mut wd.m, v(-1.50 + 0.25 * i.to_f32(), 0.10, 0.12), v(0.24, 0.08, 2.60), 0.012); wd.coat(mixc(0xA8744A, 0xCB9A66, rnd(i + 20)), rnd(i + 44)) }; for x in [-1.5f32, 0.0, 1.5] { cube(mut wd.m, v(x, -0.17, 0.1), v(0.14, 0.50, 2.40), 0.02) }; wd.coat(0x6E472B, 0.4)
+    // walls of upright boards, a wide counter in the front
+    let hw = 1.30f32; let top = 1.75f32; for i in 0..11 { let x = -hw + 2.6 * (i.to_f32() + 0.5) / 11.0; cube(mut pa.m, v(x, 0.94, -1.02), v(0.232, 1.62, 0.07), 0.010); pa.coat(0x36A3A0, rnd(i + 310)); let open = x > -1.1 && x < 0.55; if open { cube(mut pa.m, v(x, 0.42, 0.62), v(0.232, 0.58, 0.07), 0.010) } else { cube(mut pa.m, v(x, 0.94, 0.62), v(0.232, 1.62, 0.07), 0.010) }; pa.coat(0x36A3A0, rnd(i + 330)) }; for s in [-1.0f32, 1.0f32] { for i in 0..7 { cube(mut pa.m, v(s * hw, 0.94, -0.90 + 0.235 * i.to_f32()), v(0.07, 1.62, 0.23), 0.010); pa.coat(0x36A3A0, rnd(i + 350)) } }
+    for x in [-1.30f32, 1.30] { for z in [-1.02f32, 0.62] { cube(mut pa.m, v(x, 0.94, z), v(0.13, 1.64, 0.13), 0.02) } }; cube(mut pa.m, v(0.0, 1.80, -0.20), v(3.00, 0.14, 2.10), 0.03); cube(mut pa.m, v(0.0, 1.90, -0.20), v(2.86, 0.08, 1.96), 0.02); pa.clean(0xFBF1DE, 0.6)
+    quad(mut gl.m, v(-1.15, 0.78, -0.96), v(0.62, 0.78, -0.96), v(0.62, 1.72, -0.96), v(-1.15, 1.72, -0.96)); gl.wash(|q, n| ink(mixc(0xF0A04A, 0xFFDE98, ramp(0.8, 1.6, q.y)), 0.9)); cube(mut wd.m, v(-0.27, 0.74, 0.72), v(1.80, 0.07, 0.36), 0.018); cube(mut wd.m, v(-0.27, 1.25, -0.82), v(1.74, 0.04, 0.24), 0.0); wd.clean(0xC58B55, 0.7)
+    for i in 0..5 { tiny(mut ce, v(-0.98 + 0.21 * i.to_f32(), 0.775, 0.74 + 0.05 * sn(i.to_f32() * 2.0)), 0.075 + 0.02 * rnd(i + 9), if i % 2 == 0 { 0x8A5A44 } else { 0x5E7C58 }) }; for i in 0..6 { tiny(mut ce, v(-0.95 + 0.27 * i.to_f32(), 1.27, -0.80), 0.09, 0x8A5A44) }; for i in 0..3 { let q = v(0.20 + 0.17 * i.to_f32(), 0.775, 0.76); stick(mut wd.m, q, q.add(v(0.0, 0.035, 0.0)), 0.062, 0.055, 8u64); ball(mut gs, q.add(v(0.0, 0.085, 0.0)), 0.062, 1u32, 0xCFF3F2, 0.8) }; wd.clean(0x8A3E30, 0.6)
+    stripes(mut cl, -1.28, 0.74, 1.70, 0.68, 1.42, 1.30, 11u64, 0xF05A40, 0xFFF4E0); for x in [-1.26f32, 0.72] { stick(mut me.m, v(x, 1.40, 1.29), v(x, 1.10, 0.66), 0.016, 0.016, 5u64) }; me.clean(0xF4E8D0, 0.6)
+    door_on(mut wd, mut pa, mut br, at(0.93, 0.14, 0.655), 0.48, 1.12, 0xF2A53C, 0xFBF1DE); win(mut pa, mut gl, turn(v(0.0, 1.0, 0.0), 90.0, v(1.335, 0.72, -0.20)), 0.60, 0.50, false, 0xFBF1DE); win(mut pa, mut gl, turn(v(0.0, 1.0, 0.0), -90.0, v(-1.335, 0.72, -0.20)), 0.60, 0.50, false, 0xFBF1DE)
+    // I (heart) LAVA
+    cube(mut pa.m, v(-0.02, 2.10, 0.86), v(2.30, 0.50, 0.08), 0.03); pa.clean(0xFFF6E2, 0.7); cube(mut wd.m, v(-0.02, 2.10, 0.835), v(2.42, 0.60, 0.06), 0.02); for x in [-0.9f32, 0.9] { beam(mut wd.m, v(x, 1.95, 0.80), v(x, 1.95, 0.50), 0.08, 0.08, 0.0) }; wd.clean(0x7A4A2C, 0.6); let lt = pot(); stroke_word(mut lt.m, "I", -0.98, 1.95, 0.30, 0.91, 0.075); stroke_word(mut lt.m, "LAVA", -0.12, 1.95, 0.30, 0.91, 0.075); lt.clean(0x2A5C66, 0.6); let ht: Vec<bloodshot.Point2> = []; for i in 0..18 { let a = i.to_f32() / 18.0 * TAU; let sx = sn(a); ht.push(pt(0.0112 * 16.0 * sx * sx * sx, 0.0112 * (13.0 * cs(a) - 5.0 * cs(2.0 * a) - 2.0 * cs(3.0 * a) - cs(4.0 * a)))) }; put(mut lt.m, slab(ht.view_of(), 0.05, 0.010), at(-0.56, 2.11, 0.92)); lt.clean(0xF0452E, 0.7)
+    // the giant plaster volcano, and what holds it up
+    let o: Vec<bloodshot.Profile3D> = []; for i in 0..10 { let t = i.to_f32() / 9.0; o.push(p(1.12 - 1.22 * t + 0.44 * t * t, 1.93 + 1.45 * t)) }; o.push(p(0.27, 3.42)); o.push(p(0.19, 3.36)); o.push(p(0.0, 3.26)); let vo = bend(turned(24u64, 0.0, o.view_of(), 40.0), 42.0, |q| { let a = std.f32.atan2(q.x, q.z); let k = 1.0 + 0.055 * sn(a * 8.0) * ramp(3.4, 2.2, q.y) + 0.02 * fuzz(q, 5.0); v(q.x * k, q.y, q.z * k * 0.86) })
+    put(mut ce.m, vo, at(0.0, 0.0, -0.20)); ce.wash(|q, n| { let a = std.f32.atan2(q.x, q.z + 0.2); ink(mixc(mixc(0x5E8C46, 0x9A6244, ramp(2.05, 2.45, q.y + 0.12 * sn(a * 8.0))), 0x6E4238, ramp(2.6, 3.3, q.y) * 0.7 + 0.2 * fuzz(q, 6.0)), 1.0) })
+    for (i, l) in [(0u64, 0.95f32), (1, 0.55), (2, 0.80), (3, 0.45), (4, 0.90), (5, 0.60), (6, 0.75)] { let a = i.to_f32() / 7.0 * TAU + 0.15; let e: Vec<bloodshot.V3> = []; for k in 0..5 { let t = 1.0 - (k.to_f32() / 4.0) * l * 0.72; let w = polar(a + 0.04 * sn(k.to_f32() * 2.0), 1.12 - 1.22 * t + 0.44 * t * t + 0.015, 1.93 + 1.45 * t); e.push(v(w.x, w.y, w.z * 0.86 - 0.20)) }; pipe(mut pp.m, e.view_of(), 0.075, 0.090, 7u64, 2u64); let z = e[4]; put(mut pp.m, bloodshot.Mesh3D.icosphere(0.112, 1u32), at(z.x, z.y, z.z)) }; put(mut pp.m, turned(14u64, 0.0, [p(0.355, 3.30), p(0.375, 3.38), p(0.33, 3.44), p(0.24, 3.44), p(0.17, 3.38), p(0.0, 3.37)], 50.0), at(0.0, 0.0, -0.20)); pp.wash(|q, n| ink(mixc(0xF0382A, 0xFF9A2E, ramp(2.3, 3.45, q.y)), 1.0))
+    for (x, y, z, k) in [(0.0f32, 3.66f32, -0.20f32, 0.20f32), (0.16, 3.82, -0.16, 0.22), (-0.13, 3.92, -0.24, 0.21), (0.06, 4.08, -0.18, 0.19), (0.28, 4.02, -0.22, 0.15)] { ball(mut cl, v(x, y, z), k, 1u32, 0xF6EFE6, 0.8) }; stick(mut me.m, v(0.0, 3.3, -0.20), v(0.0, 3.7, -0.20), 0.025, 0.025, 5u64); me.clean(0x8A9094, 0.4); for x in [-0.45f32, 0.45] { beam(mut wd.m, v(x, 1.92, -1.12), v(x * 0.55, 2.95, -0.62), 0.06, 0.06, 0.0) }; wd.clean(0x9A6A42, 0.6)
+    // shirts on a line, a rack of postcards, lanterns
+    let a = v(1.42, 1.62, 0.72); let b = v(1.42, 1.62, -1.02); cube(mut wd.m, v(-1.62, 0.70, 0.98), v(0.05, 1.14, 0.05), 0.0); wd.clean(0x7A4A2C, 0.6); for j in 0..3 { for k in 0..4 { let an = k.to_f32() * 90.0 + 25.0; let c = mesh(); block(mut c, v(0.17, 0.22, 0.015), 0.0, turn(v(1.0, 0.0, 0.0), -12.0, v(0.0, 0.0, 0.0))); put(mut rp.m, c, turn(v(0.0, 1.0, 0.0), an, polar(an * 0.017453, 0.11, 0.52 + 0.27 * j.to_f32()).add(v(-1.62, 0.0, 0.98)))); let id = (j * 4 + k) % 5; rp.clean(if id == 0 { 0xF2A53C } else if id == 1 { 0x3E9AD0 } else if id == 2 { 0xF05A40 } else if id == 3 { 0xFFF4E0 } else { 0x6BB05A }, 0.7) } }
+    for i in 0..3 { let x = 0.62 + 0.0 * i.to_f32(); let z = 0.40 - 0.52 * i.to_f32(); put(mut cl.m, slab([pt(-0.11, 0.0), pt(0.11, 0.0), pt(0.11, 0.20), pt(0.17, 0.15), pt(0.22, 0.22), pt(0.12, 0.32), pt(0.04, 0.32), pt(0.0, 0.29), pt(-0.04, 0.32), pt(-0.12, 0.32), pt(-0.22, 0.22), pt(-0.17, 0.15), pt(-0.11, 0.20)], 0.03, 0.0), turn(v(0.0, 1.0, 0.0), 90.0, v(1.44, 1.32, z))); cl.clean(if i == 0 { 0xF05A40 } else if i == 1 { 0xFFF4E0 } else { 0xF2B53C }, 0.7); if x > 9.0 { cl.clean(0, 0.0) } }; let ln = pot(); cable(mut ln.m, a, b, 0.0, 0.010, 1u64); for x in [-1.46f32, 1.46] { lantern(mut gl, mut ln, v(x, 1.66, 0.88), 0.11, 0.23) }
+    m.pour("root", "paint", pa); m.pour("root", "wood", wd); m.pour("root", "cloth", cl); m.pour("root", "lantern", gl); m.pour("root", "brass", br); m.pour("root", "ceramic", ce); m.pour("root", "glass", gs); m.pour("root", "paint", pp); m.pour("root", "paint", lt); m.pour("root", "paper", rp); m.pour("root", "metal", me); m.pour("root", "rope", ln); m
+}
+
+// ------------------------------------------------------------------ school
+// pivot flag 1.75 2.72 1.55
+pub fn school() -> Model {
+    let m = Model { name: "school" }; let pa = pot(); let r = pot(); let wd = pot(); let gl = pot(); let br = pot(); let ro = pot(); let fl = pot(); let pp = pot()
+    cube(mut r.m, v(0.0, -0.10, -0.30), v(2.72, 0.62, 3.22), 0.04); r.coat(0x9A9082, 0.5); let w = 1.28f32; let z0 = -1.82f32; let z1 = 1.22f32
+    for j in 0..9 { let y = 0.21 + 0.165 * (j.to_f32() + 0.5); let k = rnd(j + 800); cube(mut pa.m, v(0.0, y, (z0 + z1) * 0.5), v(2.0 * w + 0.03, 0.158, z1 - z0 + 0.03), 0.018); pa.coat(0xC9402F, k) }
+    for z in [z0, z1] { for j in 0..6 { let t = j.to_f32() / 6.0; let hw = 1.30 * (1.0 - t) - 0.06; cube(mut pa.m, v(0.0, 1.77 + 0.165 * j.to_f32(), if z > 0.0 { z - 0.06 } else { z + 0.06 }), v(2.0 * hw, 0.158, 0.15), 0.016); pa.clean(0xC9402F, rnd(j + 820)) } }
+    for x in [-w, w] { for z in [z0, z1] { cube(mut pa.m, v(x, 0.94, z), v(0.14, 1.50, 0.14), 0.02) } }; for z in [z0 - 0.07, z1 + 0.07] { for s in [-1.0f32, 1.0f32] { beam(mut pa.m, v(s * 1.50, 1.56, z), v(0.0, 2.80, z), 0.09, 0.15, 0.015) } }; pa.clean(0xFBF3E2, 0.6)
+    shingles(mut ro, v(-1.56, 1.56, z0 - 0.16), v(0.0, 0.0, z1 - z0 + 0.32), v(1.56, 1.29, 0.0), 8u64, 9u64, 0.05, 0x4A5866, 0x74889A, 11u64); shingles(mut ro, v(1.56, 1.56, z1 + 0.16), v(0.0, 0.0, -(z1 - z0 + 0.32)), v(-1.56, 1.29, 0.0), 8u64, 9u64, 0.05, 0x4A5866, 0x74889A, 211u64); beam(mut ro.m, v(0.0, 2.86, z0 - 0.17), v(0.0, 2.86, z1 + 0.17), 0.14, 0.08, 0.02); ro.clean(0x3E4A56, 0.5)
+    // the bell and its house
+    let bz = 0.66f32; cube(mut pa.m, v(0.0, 2.86, bz), v(0.74, 0.50, 0.74), 0.02); pa.clean(0xC9402F, 0.6); cube(mut pa.m, v(0.0, 3.13, bz), v(0.88, 0.08, 0.88), 0.02); for x in [-0.33f32, 0.33] { for z in [-0.33f32, 0.33] { cube(mut pa.m, v(x, 3.45, bz + z), v(0.10, 0.60, 0.10), 0.014) } }; cube(mut pa.m, v(0.0, 3.76, bz), v(0.90, 0.08, 0.90), 0.02); pa.clean(0xFBF3E2, 0.6)
+    put(mut ro.m, turned(4u64, 0.5, [p(0.40, 3.78), p(0.74, 3.79), p(0.70, 3.86), p(0.40, 4.14), p(0.16, 4.50), p(0.0, 4.72)], 30.0), at(0.0, 0.0, bz)); ro.clean(0x52687A, 0.6); ball(mut br, v(0.0, 4.74, bz), 0.075, 1u32, 0xE8B54E, 0.6)
+    put(mut br.m, turned(14u64, 0.0, [p(0.20, 3.26), p(0.245, 3.24), p(0.24, 3.28), p(0.19, 3.36), p(0.165, 3.48), p(0.13, 3.57), p(0.06, 3.61), p(0.05, 3.68), p(0.0, 3.68)], 40.0), at(0.0, 0.0, bz)); put(mut br.m, turned(14u64, 0.0, [p(0.0, 3.50), p(0.14, 3.44), p(0.20, 3.26)], 40.0), bloodshot.Transform3D { x: v(-1.0, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.0, 0.0, bz) }); ball(mut br, v(0.0, 3.22, bz), 0.055, 1u32, 0xB98A34, 0.4); br.clean(0xE8B54E, 0.6); stick(mut wd.m, v(-0.33, 3.67, bz), v(0.33, 3.67, bz), 0.035, 0.035, 6u64); wd.clean(0x6A4428, 0.5)
+    // the way in
+    door_on(mut wd, mut pa, mut br, at(0.0, 0.22, z1 + 0.02), 0.62, 1.02, 0x2F6F7C, 0xFBF3E2); for s in [-1.0f32, 1.0f32] { cube(mut pa.m, v(s * 0.52, 0.86, z1 + 0.58), v(0.09, 1.26, 0.09), 0.014); beam(mut pa.m, v(s * 0.70, 1.44, z1 + 0.66), v(0.0, 1.86, z1 + 0.66), 0.08, 0.09, 0.012) }; put(mut pa.m, slab([pt(-0.60, 1.48), pt(0.60, 1.48), pt(0.0, 1.84)], 0.05, 0.0), at(0.0, 0.0, z1 + 0.62)); pa.clean(0xFBF3E2, 0.6)
+    shingles(mut ro, v(-0.76, 1.44, z1), v(0.0, 0.0, 0.76), v(0.76, 0.46, 0.0), 4u64, 3u64, 0.04, 0x4A5866, 0x74889A, 311u64); shingles(mut ro, v(0.76, 1.44, z1 + 0.76), v(0.0, 0.0, -0.76), v(-0.76, 0.46, 0.0), 4u64, 3u64, 0.04, 0x4A5866, 0x74889A, 411u64); cube(mut r.m, v(0.0, 0.05, z1 + 0.36), v(1.26, 0.34, 0.66), 0.03); cube(mut r.m, v(0.0, -0.05, z1 + 0.80), v(1.06, 0.28, 0.28), 0.03); r.coat(0xB6AC9A, 0.6); lantern(mut gl, mut wd, v(0.0, 1.50, z1 + 0.56), 0.08, 0.17)
+    for x in [-0.86f32, 0.86] { win(mut pa, mut gl, at(x, 0.62, z1 + 0.03), 0.36, 0.62, true, 0xFBF3E2) }; for z in [-1.30f32, -0.42, 0.46] { for s in [-1.0f32, 1.0f32] { win(mut pa, mut gl, turn(v(0.0, 1.0, 0.0), 90.0 * s, v(s * (w + 0.03), 0.62, z)), 0.42, 0.72, false, 0xFBF3E2) } }
+    put(mut gl.m, turned(14u64, 0.0, [p(0.15, 0.0), p(0.0, 0.01)], 60.0), turn(v(1.0, 0.0, 0.0), 90.0, v(0.0, 2.12, z1 + 0.03))); gl.clean(0xFFE7B0, 0.7); for i in 0..14 { let a = i.to_f32() / 14.0 * TAU; let b = a + TAU / 14.0; beam(mut pa.m, v(sn(a) * 0.17, 2.12 + cs(a) * 0.17, z1 + 0.04), v(sn(b) * 0.17, 2.12 + cs(b) * 0.17, z1 + 0.04), 0.05, 0.05, 0.0) }; pa.clean(0xFBF3E2, 0.6); beam(mut wd.m, v(0.0, 2.12, z1 + 0.05), v(0.0, 2.23, z1 + 0.05), 0.022, 0.012, 0.0); beam(mut wd.m, v(0.0, 2.12, z1 + 0.05), v(0.075, 2.07, z1 + 0.05), 0.022, 0.012, 0.0); wd.clean(0x2A2420, 0.5)
+    // flag, and a blackboard on the grass
+    stick(mut pa.m, v(1.75, -0.3, 1.55), v(1.75, 2.90, 1.55), 0.032, 0.024, 6u64); pa.clean(0xF2EAD8, 0.6); ball(mut br, v(1.75, 2.93, 1.55), 0.055, 1u32, 0xE8B54E, 0.6)
+    for i in 0..8 { let u0 = i.to_f32() / 8.0; let u1 = u0 + 0.125; for j in 0..3 { let y = 2.82 - 0.15 * j.to_f32(); let a = v(1.78 + 0.70 * u0, y - 0.05 * u0, 1.55 + 0.05 * sn(u0 * 7.0)); let b = v(1.78 + 0.70 * u1, y - 0.05 * u1, 1.55 + 0.05 * sn(u1 * 7.0)); quad2(mut fl.m, a.sub(v(0.0, 0.15, 0.0)), b.sub(v(0.0, 0.15, 0.0)), b, a); fl.clean(if j == 0 { 0xF25C3A } else if j == 1 { 0xFFD35E } else { 0x3A9FA4 }, 0.6) } }
+    for s in [-1.0f32, 1.0f32] { let x = turn(v(1.0, 0.0, 0.0), -12.0 * s, v(-1.10, 0.34, 1.86 + 0.09 * s)); block(mut wd.m, v(0.56, 0.72, 0.045), 0.012, x) }; wd.coat(0xA8744A, 0.6); let bb = mesh(); block(mut bb, v(0.46, 0.52, 0.02), 0.0, turn(v(1.0, 0.0, 0.0), -12.0, v(-1.10, 0.38, 1.972))); put(mut pp.m, bb, at(0.0, 0.0, 0.0)); pp.clean(0x2C4A40, 0.6); let ch = pot(); let tx = mesh(); stroke_word(mut tx, "ABC", 0.0, 0.0, 0.16, 0.0, 0.028); put(mut ch.m, tx, turn(v(1.0, 0.0, 0.0), -12.0, v(-1.28, 0.38, 1.975))); ch.clean(0xFFFDF2, 0.7)
+    m.pour("root", "paint", pa); m.pour("root", "rock", r); m.pour("root", "wood", wd); m.pour("root", "lantern", gl); m.pour("root", "brass", br); m.pour("root", "ceramic", ro); m.pour("root", "paint", pp); m.pour("root", "paper", ch); m.pour("flag", "cloth", fl); m
+}
+
+// ------------------------------------------------------------------ observatory
+priv fn sky(a: f32, e: f32, r: f32) -> bloodshot.V3 { polar(a, r * cs(e), 2.62 + r * sn(e)) }
+// pivot head 0 2.62 0   the dome and the telescope, turning about Y
+pub fn observatory() -> Model {
+    let m = Model { name: "observatory" }; let pa = pot(); let r = pot(); let wd = pot(); let gl = pot(); let br = pot(); let me = pot()
+    for j in 0..2 { for i in 0..18 { let a = (i.to_f32() + 0.5 * j.to_f32()) / 18.0 * TAU; let k = rnd(i + j * 20 + 940); block(mut r.m, v(0.62 - 0.04 * j.to_f32(), 0.27, 0.32), 0.035, turn(v(0.0, 1.0, 0.0), a * 57.29578, polar(a, 1.72 - 0.10 * j.to_f32(), 0.02 + 0.27 * j.to_f32()))); r.coat(mixc(0x5E5A5C, 0x8C868A, k), k) } }; put(mut r.m, turned(18u64, 0.0, [p(1.50, -0.4), p(1.60, 0.40), p(0.0, 0.41)], 30.0), at(0.0, 0.0, 0.0)); r.coat(0x8C8680, 0.5)
+    put(mut pa.m, turned(28u64, 0.0, [p(1.44, 0.40), p(1.44, 0.56), p(1.38, 0.60), p(1.34, 1.40), p(1.32, 2.20), p(1.38, 2.24), p(1.50, 2.36), p(1.54, 2.40), p(1.54, 2.50), p(1.46, 2.54), p(1.30, 2.55), p(0.0, 2.56)], 32.0), at(0.0, 0.0, 0.0)); pa.wash(|q, n| ink(mixc(shade(0xF7EEDC, tone(q, n, 0.6)), 0x9A8564, 0.35 * ramp(1.0, 0.4, q.y + 0.2 * fuzz(q, 4.0))), 1.0))
+    for i in 0..12 { let d = i.to_f32() * 30.0 + 15.0; block(mut pa.m, v(0.13, 1.66, 0.10), 0.02, round(d, 1.36, 1.40)); pa.clean(0xE8D9BC, 0.6) }; for d in [60.0f32, -60.0, 120.0, -120.0, 180.0, 30.0, -30.0] { win(mut pa, mut gl, round(d, 1.352, 1.05), 0.32, 0.62, true, 0x2D4E78) }
+    // the dome, with its slit toward +Z
+    let dp = pot(); let db = pot(); let dg = pot(); let n = 24u64; let rr = 1.42f32
+    for i in 0..n { let a0 = 0.20 + (TAU - 0.40) * i.to_f32() / n.to_f32(); let a1 = 0.20 + (TAU - 0.40) * (i + 1).to_f32() / n.to_f32(); for j in 0..8 { let e0 = 1.5708 * j.to_f32() / 8.0; let e1 = 1.5708 * (j + 1).to_f32() / 8.0; let n0 = sky(a0, e0, 1.0).sub(v(0.0, 2.62, 0.0)); let n1 = sky(a1, e0, 1.0).sub(v(0.0, 2.62, 0.0)); let n2 = sky(a1, e1, 1.0).sub(v(0.0, 2.62, 0.0)); let n3 = sky(a0, e1, 1.0).sub(v(0.0, 2.62, 0.0)); if j < 7 { quadn(mut dp.m, sky(a0, e0, rr), sky(a1, e0, rr), sky(a1, e1, rr), sky(a0, e1, rr), n0, n1, n2, n3) } else { smooth3(mut dp.m, sky(a0, e0, rr), sky(a1, e0, rr), sky(a1, e1, rr), n0, n1, n2) } }; dp.wash(|q, nn| ink(shade(mixc(0x2D5A8C, 0x5FA3C8, ramp(2.6, 4.0, q.y) + 0.2 * fuzz(q, 4.0)), 0.94 + 0.10 * rnd(i + 5)), 1.0)) }
+    for i in 0..9 { let a = 0.20 + (TAU - 0.40) * i.to_f32() / 8.0; for j in 0..7 { let e0 = 1.5708 * j.to_f32() / 7.0; let e1 = 1.5708 * (j + 1).to_f32() / 7.0; beam(mut db.m, sky(a, e0, rr + 0.012), sky(a, e1, rr + 0.012), 0.045, 0.045, 0.0) } }; hoop(mut db.m, v(0.0, 2.62, 0.0), 1.45, 0.050, 28u64); ball(mut db, v(0.0, 4.10, 0.0), 0.10, 1u32, 0xE8B54E, 0.6); db.clean(0xE0AC48, 0.6)
+    for j in 0..7 { let e0 = 1.35 * j.to_f32() / 7.0; let e1 = 1.35 * (j + 1).to_f32() / 7.0; quad(mut dg.m, sky(-0.22, e0, 1.22), sky(0.22, e0, 1.22), sky(0.22, e1, 1.22), sky(-0.22, e1, 1.22)) }; dg.wash(|q, nn| ink(mixc(0xE98A3A, 0xFFD88A, ramp(2.6, 3.8, q.y)), 0.95))
+    // the telescope
+    let d = v(0.0, 0.64, 0.77).unit(); let o = v(0.0, 2.95, 0.55); let tq = bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: d, z: v(1.0, 0.0, 0.0).cross(d), origin: o }; put(mut db.m, turned(16u64, 0.0, [p(0.0, 0.0), p(0.17, 0.0), p(0.17, 0.62), p(0.21, 0.64), p(0.21, 0.74), p(0.18, 0.76), p(0.18, 1.34), p(0.22, 1.36), p(0.24, 1.40), p(0.24, 1.60), p(0.20, 1.60), p(0.19, 1.50)], 34.0), tq); db.clean(0xE8B24C, 0.7); let ds = pot(); put(mut ds.m, turned(16u64, 0.0, [p(0.20, 1.50), p(0.10, 1.535), p(0.0, 1.545)], 60.0), tq); ds.clean(0xBDEFF6, 0.8); put(mut db.m, turned(8u64, 0.0, [p(0.0, 0.40), p(0.045, 0.40), p(0.045, 0.98), p(0.06, 1.00), p(0.06, 1.08), p(0.0, 1.08)], 34.0), bloodshot.Transform3D { x: tq.x, y: tq.y, z: tq.z, origin: o.add(v(0.0, 0.20, -0.17)) }); db.clean(0xC98A3A, 0.6)
+    // door, steps, a star over it
+    door_on(mut wd, mut pa, mut br, round(0.0, 1.37, 0.42), 0.58, 1.02, 0x2D4E78, 0xF7EEDC); for i in 0..3 { let k = i.to_f32(); cube(mut r.m, v(0.0, 0.26 - 0.15 * k, 1.66 + 0.20 * k), v(0.96 + 0.12 * k, 0.17, 0.44), 0.025); r.coat(0xA49C94, 0.4 + 0.2 * k) }; let st: Vec<bloodshot.Point2> = []; for i in 0..10 { let a = i.to_f32() / 10.0 * TAU; let q = if i % 2 == 0 { 0.17 } else { 0.07f32 }; st.push(pt(sn(a) * q, cs(a) * q)) }; put(mut br.m, slab(st.view_of(), 0.04, 0.0), at(0.0, 1.82, 1.36)); br.clean(0xF0BC54, 0.8); for s in [-1.0f32, 1.0f32] { stick(mut me.m, v(s * 0.52, 0.0, 2.20), v(s * 0.52, 0.86, 2.20), 0.028, 0.022, 6u64); lantern(mut gl, mut me, v(s * 0.52, 1.10, 2.20), 0.10, 0.20) }
+    m.pour("root", "paint", pa); m.pour("root", "basalt", r); m.pour("root", "wood", wd); m.pour("root", "lantern", gl); m.pour("root", "brass", br); m.pour("root", "metal", me); m.pour("head", "paint", dp); m.pour("head", "brass", db); m.pour("head", "lantern", dg); m.pour("head", "glass", ds); m
+}
+
+// ------------------------------------------------------------------ bandstand
+pub fn bandstand() -> Model {
+    let m = Model { name: "bandstand" }; let pa = pot(); let r = pot(); let wd = pot(); let gl = pot(); let br = pot(); let cl = pot(); let rp = pot()
+    put(mut r.m, turned(8u64, 0.5, [p(1.66, -0.4), p(1.66, 0.26), p(1.62, 0.30), p(0.0, 0.30)], 20.0), at(0.0, 0.0, 0.0)); r.coat(0xA89C8C, 0.5); put(mut pa.m, turned(8u64, 0.5, [p(1.68, 0.30), p(1.72, 0.32), p(1.72, 0.40), p(1.68, 0.42), p(1.50, 0.42)], 20.0), at(0.0, 0.0, 0.0)); pa.clean(0xFBF3E2, 0.6)
+    for i in 0..12 { let x = -1.43 + 0.26 * i.to_f32(); let z = mn(1.52, 2.18 - std.f32.abs(x) - 0.13); cube(mut wd.m, v(x, 0.42, 0.0), v(0.25, 0.05, 2.0 * z), 0.010); wd.clean(mixc(0xB07A48, 0xD6A56C, rnd(i + 60)), rnd(i + 90)) }
+    for i in 0..8 { let a = (i.to_f32() + 0.5) / 8.0 * TAU; let b = a + TAU / 8.0; let q = polar(a, 1.52, 0.0); put(mut pa.m, turned(8u64, 0.0, [p(0.085, 0.42), p(0.085, 0.86), p(0.055, 0.90), p(0.045, 1.55), p(0.075, 1.60), p(0.075, 1.68), p(0.050, 1.72), p(0.050, 2.00)], 34.0), at(q.x, 0.0, q.z)); pa.clean(0xFBF3E2, 0.6)
+        let q2 = polar(b, 1.52, 0.0); beam(mut pa.m, v(q.x, 1.98, q.z), v(q2.x, 1.98, q2.z), 0.08, 0.12, 0.014); for (s, e) in [(q, q2), (q2, q)] { let u = e.sub(s).unit(); for k in 0..3 { let t0 = k.to_f32() * 0.5236; let t1 = t0 + 0.5236; beam(mut pa.m, s.add(u.mul(0.32 - 0.32 * cs(t0))).add(v(0.0, 1.62 + 0.30 * sn(t0), 0.0)), s.add(u.mul(0.32 - 0.32 * cs(t1))).add(v(0.0, 1.62 + 0.30 * sn(t1), 0.0)), 0.035, 0.045, 0.0) } }; pa.clean(0xF2A65A, 0.6)
+        if i != 7 { beam(mut pa.m, v(q.x, 0.86, q.z), v(q2.x, 0.86, q2.z), 0.07, 0.05, 0.0); beam(mut pa.m, v(q.x, 0.54, q.z), v(q2.x, 0.54, q2.z), 0.05, 0.04, 0.0); for k in 1..6 { let t = k.to_f32() / 6.0; let w = q.lerp(q2, t); bar(mut pa.m, v(w.x - 0.014, 0.54, w.z - 0.014), v(w.x + 0.014, 0.86, w.z + 0.014), 0.0) }; pa.clean(0xFBF3E2, 0.6) }
+        let l0 = polar(a, 1.60, 1.90); let l1 = polar(b, 1.60, 1.90); let md = sag_at(l0, l1, 0.10, 0.5); lantern(mut gl, mut rp, md.sub(v(0.0, 0.02, 0.0)), 0.075, 0.15) }
+    // the roof, a striped tent of tin
+    let ou = [p(1.50, 2.02), p(1.86, 2.00), p(1.88, 2.06), p(1.50, 2.24), p(1.08, 2.54), p(0.72, 2.92), p(0.46, 3.22), p(0.40, 3.26)]; for i in 0..16 { let a = i.to_f32() / 16.0 * TAU; let b = a + TAU / 16.0; for j in 1..8 { let p0 = ou[j - 1]; let p1 = ou[j]; quad(mut cl.m, polar(a, p0.radius, p0.height), polar(b, p0.radius, p0.height), polar(b, p1.radius, p1.height), polar(a, p1.radius, p1.height)) }; let c = if i % 2 == 0 { 0x2F8E92u32 } else { 0xFBF1DC }; cl.wash(|q, n| ink(shade(c, 0.88 + 0.10 * n.y + 0.06 * fuzz(q, 4.0)), 1.0)); beam(mut cl.m, polar(a + 0.196, 1.88, 1.97), polar(a + 0.196, 1.88, 2.05), 0.30, 0.03, 0.0); cl.clean(if i % 2 == 0 { 0xF2663E } else { 0xFFD35E }, 0.6) }
+    put(mut pa.m, turned(8u64, 0.5, [p(0.38, 3.22), p(0.38, 3.44), p(0.54, 3.46), p(0.54, 3.50), p(0.30, 3.62), p(0.12, 3.84), p(0.05, 3.98), p(0.0, 3.98)], 24.0), at(0.0, 0.0, 0.0)); pa.clean(0xF2663E, 0.6); ball(mut br, v(0.0, 4.04, 0.0), 0.10, 2u32, 0xE8B54E, 0.7)
+    // steps, a drum, a horn on its stand, a stool
+    for i in 0..2 { let k = i.to_f32(); cube(mut r.m, v(0.0, 0.22 - 0.16 * k, 1.68 + 0.24 * k), v(1.10, 0.20, 0.36), 0.03); r.coat(0xBDB19E, 0.5 + 0.2 * k) }; put(mut pa.m, turned(14u64, 0.0, [p(0.32, -0.16), p(0.34, -0.15), p(0.34, 0.15), p(0.32, 0.16)], 40.0), turn(v(1.0, 0.0, 0.0), 90.0, v(-0.45, 0.80, -0.35))); pa.clean(0xD8432F, 0.6); for z in [-0.52f32, -0.18] { let h = mesh(); hoop(mut h, v(0.0, 0.0, 0.0), 0.345, 0.024, 14u64); put(mut br.m, h, turn(v(1.0, 0.0, 0.0), 90.0, v(-0.45, 0.80, z))) }; br.clean(0xE0AC48, 0.6); put(mut gl.m, mesh(), at(0.0, 0.0, 0.0)); let dr = pot(); for s in [-1.0f32, 1.0f32] { put(mut dr.m, turned(14u64, 0.0, [p(0.32, 0.0), p(0.0, 0.01)], 60.0), turn(v(1.0, 0.0, 0.0), 90.0 * s, v(-0.45, 0.80, -0.35 + 0.165 * s))) }; dr.clean(0xF6E8CC, 0.7)
+    let hn = v(0.45, 1.02, -0.10); put(mut br.m, turned(12u64, 0.0, [p(0.028, -0.42), p(0.030, 0.0), p(0.05, 0.12), p(0.10, 0.22), p(0.20, 0.30), p(0.19, 0.31), p(0.0, 0.16)], 50.0), turn(v(1.0, 0.0, 0.0), 65.0, hn)); br.clean(0xEDB850, 0.7); stick(mut wd.m, v(0.45, 0.44, -0.10), hn, 0.022, 0.018, 5u64); for i in 0..3 { let a = i.to_f32() * 2.094; stick(mut wd.m, v(0.45, 0.62, -0.10), polar(a, 0.20, 0.44).add(v(0.45, 0.0, -0.10)), 0.016, 0.016, 4u64) }; stick(mut wd.m, v(0.02, 0.74, -0.70), v(0.02, 0.80, -0.70), 0.17, 0.17, 10u64); stick(mut wd.m, v(0.02, 0.44, -0.70), v(0.02, 0.75, -0.70), 0.11, 0.05, 6u64); wd.clean(0x8A5A34, 0.6)
+    m.pour("root", "paint", pa); m.pour("root", "rock", r); m.pour("root", "wood", wd); m.pour("root", "lantern", gl); m.pour("root", "brass", br); m.pour("root", "metal", cl); m.pour("root", "rope", rp); m.pour("root", "paper", dr); m
+}
+
+// ------------------------------------------------------------------ chimney pots: something for the smoke to come out of
+pub fn chimneypots() -> Model {
+    let m = Model { name: "chimneypots" }; let b = pot(); let ce = pot(); let r = pot(); let ms = pot(); let me = pot(); let mg = pot()
+    for j in 0..6 { let y = -0.24 + 0.17 * j.to_f32(); for sd in 0..4 { let l = if sd % 2 == 0 { 1.62f32 } else { 0.92f32 }; let d = if sd % 2 == 0 { 0.46f32 } else { 0.81 }; let n = if sd % 2 == 0 { 4u64 } else { 2 }; for i in 0..(n + 1) { let o = if j % 2 == 0 { 0.0 } else { 0.5f32 }; let u0 = mx(0.0, (i.to_f32() - o) / n.to_f32()); let u1 = mn(1.0, (i.to_f32() + 1.0 - o) / n.to_f32()); if u1 - u0 > 0.05 { let c = ((u0 + u1) * 0.5 - 0.5) * l; let k = rnd(i + j * 11 + sd * 57); block(mut b.m, v((u1 - u0) * l - 0.018, 0.150, 0.16), 0.018, turn(v(0.0, 1.0, 0.0), 90.0 * sd.to_f32(), v(if sd == 0 { c } else if sd == 1 { d - 0.08 + 0.02 * k } else if sd == 2 { -c } else { -d + 0.08 - 0.02 * k }, y, if sd == 0 { d - 0.08 + 0.02 * k } else if sd == 1 { -c } else if sd == 2 { -d + 0.08 - 0.02 * k } else { c }))); b.coat(mixc(0xA4503A, 0xD08258, k), k) } } } }; cube(mut b.m, v(0.0, 0.18, 0.0), v(1.52, 1.0, 0.82), 0.0); b.coat(0xC9BBA4, 0.3)
+    cube(mut r.m, v(0.0, 0.78, 0.0), v(1.84, 0.12, 1.12), 0.035); cube(mut r.m, v(0.0, 0.88, 0.0), v(1.66, 0.10, 0.94), 0.03); r.clean(0xC4B8A4, 0.6)
+    for (x, z, h, k, c) in [(-0.54f32, 0.10f32, 0.78f32, 0u64, 0xC8663Eu32), (-0.10, -0.16, 1.16, 1, 0xE0A060), (0.30, 0.14, 0.62, 2, 0xB8523A), (0.60, -0.14, 0.92, 3, 0xD88850)] { let y = 0.92f32; let o: Vec<bloodshot.Profile3D> = []; let w = 0.175f32; for (pr, ph) in [(1.12f32, 0.0f32), (1.12, 0.06), (0.92, 0.10), (0.86, 0.55), (0.80, 0.80), (0.98, 0.83), (1.02, 0.87), (0.88, 0.90), (0.98, 0.97), (0.94, 1.0), (0.72, 1.0), (0.70, 0.86), (0.0, 0.84)] { o.push(p(w * pr, y + h * ph)) }; put(mut ce.m, turned(if k == 1 { 8u64 } else { 14u64 }, 0.5, o.view_of(), 32.0), at(x, 0.0, z)); ce.wash(|q, n| ink(mixc(shade(c, 0.90 + 0.10 * n.y + 0.10 * fuzz(q, 8.0)), 0x2E2624, 0.75 * ramp(y + h * 0.84, y + h * 1.0, q.y + 0.03 * fuzz(q, 14.0))), 1.0)); if k == 1 { for i in 0..8 { let a = (i.to_f32() + 0.5) / 8.0 * TAU; put(mut ce.m, turned(4u64, 0.5, [p(0.045, 0.0), p(0.0, 0.13)], 20.0), at(x + sn(a) * 0.145, y + h * 0.99, z + cs(a) * 0.145)) }; ce.clean(0x7A4A34, 0.5) }; if k == 3 { for i in 0..3 { let a = i.to_f32() * 2.094; stick(mut me.m, v(x + sn(a) * 0.14, y + h, z + cs(a) * 0.14), v(x + sn(a) * 0.14, y + h + 0.16, z + cs(a) * 0.14), 0.014, 0.014, 4u64) }; put(mut me.m, turned(12u64, 0.0, [p(0.0, y + h + 0.17), p(0.25, y + h + 0.14), p(0.24, y + h + 0.17), p(0.0, y + h + 0.32)], 34.0), at(x, 0.0, z)); me.clean(0x4E7C80, 0.6) }; put(mut mg.m, turned(8u64, 0.0, [p(0.12, y + h * 0.88), p(0.0, y + h * 0.90)], 60.0), at(x, 0.0, z)); mg.wash(|q, n| ink(0xFF7A2A, 0.8)) }
+    for i in 0..9 { let a = i.to_f32() * 0.698 + 0.3; let k = 0.20 + 0.14 * rnd(i + 60); let q = v(sn(a) * 1.02, 0.0, cs(a) * 0.72); put_stone(mut r, 1700 + i * 17, q, v(k, k * 0.8, k * 0.9), i.to_f32() * 61.0, 2u32, 0x6C6764); mossy(mut ms, stone(1700 + i * 17, v(k, k * 0.8, k * 0.9), 2u32), turn(v(0.0, 1.0, 0.0), i.to_f32() * 61.0, q), 0.62, 0.03, i.to_f32() * 2.0) }
+    m.pour("root", "ceramic", b); m.pour("root", "ceramic", ce); m.pour("root", "rock", r); m.pour("root", "moss", ms); m.pour("root", "metal", me); m.pour("root", "magma", mg); m
+}
+pub fn landmarks_all() -> Vec<Model> { let o: Vec<Model> = []; o.push(spa()); o.push(pool_edge()); o.push(lighthouse()); o.push(windmill()); o.push(shrine()); o.push(giftshop()); o.push(school()); o.push(observatory()); o.push(bandstand()); o.push(chimneypots()); o }

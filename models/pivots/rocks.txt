@@ -1,0 +1,3 @@
+bomb spin 0 0.5 0
+elder_mount eyeL 3.75 8.89 1.62
+elder_mount eyeR -3.75 9.21 1.62

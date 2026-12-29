@@ -1,0 +1,5 @@
+<linker>
+  <!-- Views are created by name (Main.Names) and the save code reads fields, so nothing of ours may be stripped. -->
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+  <assembly fullname="NLS.Core" preserve="all"/>
+</linker>

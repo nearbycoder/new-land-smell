@@ -1,0 +1,414 @@
+/// Gifts from the islanders: shown large in the interface and small on the shrine. About 0.6 across, origin on the ground, front is +Z.
+namespace bloodshot.nls
+
+/// A mesh with its paint: pieces are coloured where they are made, in their own space, and then set down.
+pub struct Coat { pub mesh: bloodshot.Mesh3D, pub dye: Vec<u32> = [] }
+priv fn coat() -> Coat { Coat { mesh: mesh() } }
+priv fn lay(mut c: Coat, g: bloodshot.Mesh3D, x: bloodshot.Transform3D, f: (bloodshot.V3, bloodshot.V3) -> u32) { for i in 0..g.positions.len() { c.dye.push(f(g.positions[i], g.normals[i])) }; c.mesh.push_mesh(g, x) }
+priv fn Model.wear(mut m: Model, node: str, mat: str, move c: Coat) { let Coat { mesh, dye } = move c; m.parts.push(Part { node: node.clone(), mat: mat.clone(), mesh: move mesh, dye: move dye }) }
+
+priv const TAU_: f32 = 6.2831853
+priv fn ix() -> bloodshot.Transform3D { at(0.0, 0.0, 0.0) }
+priv fn yaw(d: f32, p: bloodshot.V3) -> bloodshot.Transform3D { turn(v(0.0, 1.0, 0.0), d, p) }
+/// Yaw first, then tip about an axis, then move.
+priv fn pose(yawd: f32, axis: bloodshot.V3, deg: f32, p: bloodshot.V3) -> bloodshot.Transform3D { turn(axis, deg, p).compose(yaw(yawd, v(0.0, 0.0, 0.0))) }
+priv fn scaled(x: bloodshot.Transform3D, s: bloodshot.V3) -> bloodshot.Transform3D { x.compose(bloodshot.Transform3D { x: v(s.x, 0.0, 0.0), y: v(0.0, s.y, 0.0), z: v(0.0, 0.0, s.z), origin: v(0.0, 0.0, 0.0) }) }
+priv fn chan(a: u32, b: u32, k: f32, s: u32) -> u32 { let p = ((a >> s) & 255u32).to_f32(); let q = ((b >> s) & 255u32).to_f32(); (p + (q - p) * k).to_u32() << s }
+priv fn mix(a: u32, b: u32, t: f32) -> u32 { let k = mx(0.0, mn(1.0, t)); chan(a, b, k, 16u32) | chan(a, b, k, 8u32) | chan(a, b, k, 0u32) }
+priv fn full(c: u32) -> u32 { ink(c, 1.0) }
+priv fn abs_(x: f32) -> f32 { std.f32.abs(x) }
+priv fn ang(q: bloodshot.V3) -> f32 { std.f32.atan2(q.x, q.z) }
+priv fn flat_r(q: bloodshot.V3) -> f32 { v(q.x, 0.0, q.z).length() }
+
+/// A unit ball with n sides and this many rows.
+priv fn orb(n: u32, rows: u64) -> bloodshot.Mesh3D { let o: Vec<bloodshot.Profile3D> = []; for i in 0..(rows + 1) { let a = i.to_f32() / rows.to_f32() * 3.14159265; let r = if i == 0 || i == rows { 0.0 } else { sn(a) }; o.push(p(r, -cs(a))) }; bloodshot.Mesh3D.lathe_profile(o.view_of(), bloodshot.LatheOptions { segments: n, crease_deg: 70.0 }) }
+/// A pipe whose thickness is given at every point.
+priv fn noodle(pts: [bloodshot.V3], r: [f32], sides: u64, steps: u64) -> bloodshot.Mesh3D { let k: Vec<bloodshot.Sweep3D> = []; for i in 0..pts.len { k.push(bloodshot.section3d(pts[i], r[i], r[i])) }; let m = mesh(); m.sweep(k.view_of(), v(0.21, 0.13, 0.97), sides, steps); m }
+/// Turned on a lathe, but only part of the way round, and with a say in where each point goes.
+priv fn arc_lathe(pr: [bloodshot.Profile3D], n: u64, a0: f32, a1: f32, crease: f32, f: (f32, f32, f32) -> (f32, f32)) -> bloodshot.Mesh3D {
+    let nv = pr.len - 1
+    sheet(n, nv, false, crease, |u, w| { let k = (w * nv.to_f32() + 0.5).to_u64(); let a = a0 + (a1 - a0) * u; let (r, y) = f(a, pr[k].radius, pr[k].height); v(sn(a) * r, y, cs(a) * r) })
+}
+priv fn same(a: f32, r: f32, y: f32) -> (f32, f32) { (r, y + 0.0 * a) }
+
+/// One thick petal pointing along +Z from the origin, 1 long, cupped upwards.
+priv fn petal_(wide: f32, cup: f32) -> bloodshot.Mesh3D {
+    let e = [v(0.0, 0.0, 0.04), v(0.62 * wide, 0.34 * cup, 0.46), v(0.72 * wide, 0.62 * cup, 0.80), v(0.0, 0.66 * cup, 1.0), v(-0.72 * wide, 0.62 * cup, 0.80), v(-0.62 * wide, 0.34 * cup, 0.46)]
+    let c = v(0.0, 0.20 * cup, 0.56); let d = v(0.0, 0.20 * cup - 0.10, 0.56); let o = mesh()
+    for i in 0..6 { let a = e[i]; let b = e[(i + 1) % 6]; flat3(mut o, c, b, a); flat3(mut o, d, a, b) }
+    o.creased_normals(75.0)
+}
+/// A five-petalled flower, set down with its face along the transform's +Y.
+priv fn bloom(mut pc: Coat, mut cc: Coat, x: bloodshot.Transform3D, s: f32, outer: u32, inner: u32, heart: u32) {
+    let one = petal_(0.62, 0.55)
+    for i in 0..5 { lay(mut pc, one, scaled(x.compose(yaw(i.to_f32() * 72.0, v(0.0, 0.002 * (i % 2).to_f32(), 0.0))), v(s, s, s)), |q, n| if n.y < -0.2 { full(mix(outer, 0x7A2A3A, 0.35)) } else { full(mix(inner, outer, ramp(0.12, 0.62, q.z) + 0.12 * fuzz(q, 9.0))) }) }
+    lay(mut cc, bloodshot.Mesh3D.icosphere(1.0, 0u32), scaled(x.compose(at(0.0, s * 0.10, 0.0)), v(s * 0.17, s * 0.16, s * 0.17)), |q, n| full(mix(mix(heart, 0x9A4A10, 0.45), heart, ramp(-0.4, 0.8, n.y))))
+}
+/// A leaf with a rib, along +Z, both faces, 1 long.
+priv fn frond(wide: f32, droop: f32) -> bloodshot.Mesh3D {
+    let o = mesh(); let row = [(0.0f32, 0.05f32), (0.28, 0.85), (0.60, 0.92), (1.0, 0.0)]
+    for i in 0..3 {
+        let (z0, w0) = row[i]; let (z1, w1) = row[i + 1]; let y0 = -droop * z0 * z0; let y1 = -droop * z1 * z1; let r0 = v(0.0, y0, z0); let r1 = v(0.0, y1, z1)
+        for s in [-1.0f32, 1.0f32] {
+            let a = v(s * w0 * wide * 0.5, y0 + 0.10 * w0 * wide, z0); let b = v(s * w1 * wide * 0.5, y1 + 0.10 * w1 * wide, z1)
+            if s > 0.0 { flat3(mut o, r0, r1, b); flat3(mut o, r0, b, a); flat3(mut o, r0, b, r1); flat3(mut o, r0, a, b) } else { flat3(mut o, r0, b, r1); flat3(mut o, r0, a, b); flat3(mut o, r0, r1, b); flat3(mut o, r0, b, a) }
+        }
+    }
+    o.creased_normals(50.0)
+}
+priv fn leafy(q: bloodshot.V3, n: bloodshot.V3, dark: u32, light: u32) -> u32 { full(mix(dark, light, ramp(0.0, 0.9, q.z) * 0.6 + 0.5 * ramp(0.02, 0.18, abs_(q.x)) + 0.15 * fuzz(q, 6.0) - (if n.y < 0.0 { 0.25 } else { 0.0 }))) }
+
+// ------------------------------------------------------------------ the gifts
+priv fn a_fruit(mut f2: Coat, fr: bloodshot.Mesh3D, c: bloodshot.V3, r: bloodshot.V3, yw: f32, tip: f32, lo: u32, hi: u32) { lay(mut f2, fr, scaled(pose(yw, v(0.3, 0.0, 1.0), tip, c), r), |q, n| full(mix(mix(lo, hi, ramp(-0.6, 0.7, q.y + 0.55 * q.x + 0.25 * fuzz(q, 3.0))), 0x4A2A12, 0.75 * ramp(0.955, 1.0, q.y)))) }
+/// Its skin: every other corner stands up, and the four faces round it make a lozenge.
+priv fn pine_at(i: u64, j: u64) -> bloodshot.V3 { let a = i.to_f32() * TAU_ / 14.0; let k = j.to_f32() / 8.0 * 3.14159265; if j == 0 || j == 8 { return v(0.0, -0.150 * cs(k), 0.0) }; let r = 0.106 * std.f32.sqrt(mx(0.0, sn(k))) + (if (i + j) % 2 == 0 { 0.012 } else { -0.006 }); v(sn(a) * r, -0.150 * cs(k), cs(a) * r) }
+priv fn pineapple() -> bloodshot.Mesh3D { let o = mesh(); for j in 0..8 { for i in 0..14 { let a = pine_at(i, j); let b = pine_at(i + 1, j); let c = pine_at(i + 1, j + 1); let d = pine_at(i, j + 1); if (i + j) % 2 == 0 { flat3(mut o, a, b, d); flat3(mut o, b, c, d) } else { flat3(mut o, a, b, c); flat3(mut o, a, c, d) } } }; o }
+/// A turned wooden bowl, heaped.
+pub fn fruit_bowl() -> Model {
+    let m = Model { name: "fruit_bowl" }
+    m.dyed("root", "wood", lathe([p(0.0, 0.0), p(0.135, 0.0), p(0.148, 0.010), p(0.142, 0.030), p(0.205, 0.062), p(0.268, 0.120), p(0.300, 0.190), p(0.306, 0.212), p(0.296, 0.224), p(0.280, 0.214), p(0.250, 0.150), p(0.0, 0.080)], 26u32), |q, n| {
+        let g = 0.5 + 0.5 * sn(q.y * 150.0 + 3.0 * fuzz(q, 8.0)); if q.y > 0.208 { return full(mix(0xC98A4A, 0xE0AC6A, g)) }; full(mix(mix(0x5A2E16, 0x9C5A2C, ramp(0.0, 0.20, q.y)), 0xB9763C, 0.35 * g + 0.2 * fuzz(q, 14.0)))
+    })
+    // a carved band of darts
+    let b = coat(); for i in 0..13 { let a = i.to_f32() * TAU_ / 13.0; let o = mesh(); let t = v(0.0, -0.052, -0.030); let l = v(-0.034, 0.012, 0.0); let r = v(0.034, 0.012, 0.0); let c = v(0.0, -0.012, 0.010); flat3(mut o, c, t, r); flat3(mut o, c, r, l); flat3(mut o, c, l, t); lay(mut b, o, yaw(a * 57.29578, v(sn(a) * 0.286, 0.166, cs(a) * 0.286)), |q, n| full(mix(0xF0C67A, 0xD89A48, ramp(0.0, -0.05, q.y)))) }; m.wear("root", "wood", move b)
+    let f = coat()
+    // mangoes, guava, papaya, limes
+    let fr = orb(11u32, 6u64)
+    a_fruit(mut f, fr, v(0.150, 0.250, 0.090), v(0.100, 0.128, 0.092), 20.0, -72.0, 0xF6A821, 0xE2412A)
+    a_fruit(mut f, fr, v(-0.020, 0.250, 0.170), v(0.094, 0.090, 0.094), 0.0, 14.0, 0xE8402E, 0xA81E2C)
+    a_fruit(mut f, fr, v(-0.170, 0.255, 0.060), v(0.104, 0.140, 0.098), 70.0, 64.0, 0xF7C23C, 0xEE7A26)
+    a_fruit(mut f, fr, v(0.135, 0.262, -0.110), v(0.076, 0.084, 0.076), 40.0, -30.0, 0x9CC93A, 0x4E9A2C)
+    a_fruit(mut f, fr, v(0.020, 0.350, 0.075), v(0.074, 0.080, 0.074), 0.0, -24.0, 0xB4D44A, 0x63A834)
+    // the pineapple: a lozenge skin
+    lay(mut f, pineapple(), pose(0.0, v(1.0, 0.0, 0.35), -14.0, v(-0.045, 0.350, -0.095)), |q, n| full(mix(mix(0x8A5A1C, 0xF2B632, ramp(-0.001, 0.010, flat_r(q) - 0.106 * std.f32.sqrt(mx(0.0, cs(q.y / 0.150 * 1.3))))), 0x8C9A2E, 0.4 * ramp(-0.02, -0.15, q.y))))
+    // bananas
+    for i in 0..3 { let k = i.to_f32() - 1.0; let z = 0.075 * k; lay(mut f, noodle([v(0.100, 0.432, -0.030 + 0.012 * k), v(0.135, 0.425, -0.026 + 0.3 * z), v(0.205, 0.392, 0.7 * z - 0.02), v(0.266, 0.322, z - 0.015), v(0.292, 0.252, z * 0.95 - 0.01), v(0.292, 0.236, z * 0.95 - 0.01)], [0.013, 0.016, 0.034, 0.035, 0.018, 0.009], 6u64, 1u64), ix(), |q, n| full(mix(mix(0xFFD23A, 0xF0A81C, 0.5 + 0.5 * fuzz(q, 20.0)), if q.y > 0.36 { 0x8C9A34 } else { 0x4A2E14 }, mx(ramp(0.408, 0.436, q.y), ramp(0.262, 0.236, q.y))))) }
+    m.wear("root", "fruit", move f)
+    let g = coat(); for i in 0..11 { let t = i.to_f32(); let ring = if i < 6 { 0.0f32 } else { 1.0f32 }; let tilt = 52.0 - 30.0 * ring; let dir = t * 137.5; lay(mut g, frond(0.20, 0.40), scaled(pose(0.0, v(1.0, 0.0, 0.35), -14.0, v(-0.045, 0.350, -0.095)).compose(yaw(dir, v(0.0, 0.138, 0.0))).compose(turn(v(1.0, 0.0, 0.0), tilt - 90.0, v(0.0, 0.0, 0.0))), v(0.17, 0.17, 0.135 + 0.045 * ring)), |q, n| leafy(q, n, 0x2E6A34, 0x8CC05A)) }
+    lay(mut g, frond(0.55, 0.3), scaled(yaw(100.0, v(0.05, 0.425, 0.085)), v(0.12, 0.12, 0.12)), |q, n| leafy(q, n, 0x2A6A30, 0x79B848)); m.wear("root", "leaf", move g)
+    m
+}
+/// A flower garland (a lei), laid down in a soft wave.
+pub fn garland() -> Model {
+    let m = Model { name: "garland" }; let pc = coat(); let cc = coat(); let lc = coat()
+    let n = 15u64
+    let core = sheet(30u64, 5u64, false, 80.0, |u, w| { let a = u * TAU_; let b = w * TAU_; let r = 0.232 + 0.030 * cs(b); v(sn(a) * r, 0.042 + 0.010 * sn(a * 3.0 + 0.6) + 0.030 * sn(b), cs(a) * r) })
+    lay(mut lc, core, ix(), |q, nn| full(mix(0x1E4A26, 0x4E8A3A, 0.5 + 0.5 * fuzz(q, 26.0))))
+    let outs = [0xFFF3E0u32, 0xF2577Au32, 0xFFC23Cu32, 0xFF7A4Au32]; let ins = [0xFFC93Cu32, 0xFFE07Au32, 0xF0642Au32, 0xFFE9B0u32]; let hs = [0xFFB01Eu32, 0xFFF0B0u32, 0xC8401Eu32, 0xFFE070u32]
+    for i in 0..n {
+        let a = i.to_f32() * TAU_ / n.to_f32(); let c = (i * 3u64) % 4; let c2 = if i == 14 { 2u64 } else { c }; let side = if i % 2 == 0 { 1.0f32 } else { -1.0f32 }; let r = 0.232 + 0.012 * side; let y = 0.068 + 0.010 * sn(a * 3.0 + 0.6)
+        let out = v(sn(a), 0.0, cs(a)); let ax = v(cs(a), 0.0, -sn(a)); let x = turn(ax, 24.0 * side + 8.0, out.mul(r).add(v(0.0, y, 0.0))).compose(yaw(rnd(i + 3) * 72.0, v(0.0, 0.0, 0.0)))
+        bloom(mut pc, mut cc, x, 0.084 + 0.012 * rnd(i + 40), outs[c2], ins[c2], hs[c2])
+        let a2 = a + 0.5 * TAU_ / n.to_f32(); let sd = if i % 2 == 0 { 0.0f32 } else { 180.0f32 }
+        lay(mut lc, frond(0.42, 0.35), scaled(yaw(a2 * 57.29578 + sd + 40.0 * (rnd(i + 9) - 0.5), v(sn(a2) * 0.236, 0.062, cs(a2) * 0.236)), v(0.105, 0.105, 0.105)), |q, nn| leafy(q, nn, 0x2C6A30, 0x86BE4C))
+    }
+    m.wear("root", "leaf", move lc); m.wear("root", "petal", move pc); m.wear("root", "fruit", move cc); m
+}
+priv fn a_fin(mut out: Coat, fx: bloodshot.Transform3D, pts: [bloodshot.Point2], c: bloodshot.V3) { let sl = bloodshot.Mesh3D.extrude_polygon(pts, [], bloodshot.ExtrudeOptions { depth: 0.012, bevel: 0.004, bevel_segments: 1u32, centered: true }); lay(mut out, sl, fx.compose(turn(v(1.0, 0.0, 0.0), -90.0, c)), |q, n| full(mix(0xD84E2C, 0x8A2A18, 0.5 + 0.5 * sn(q.x * 160.0 + q.y * 60.0)))) }
+/// A whole grilled fish on a leaf on a painted plate, with lime.
+pub fn fish_plate() -> Model {
+    let m = Model { name: "fish_plate" }
+    m.dyed("root", "ceramic", lathe([p(0.0, 0.006), p(0.150, 0.006), p(0.158, 0.0), p(0.172, 0.002), p(0.180, 0.014), p(0.285, 0.040), p(0.304, 0.050), p(0.300, 0.060), p(0.284, 0.058), p(0.262, 0.050), p(0.190, 0.028), p(0.0, 0.024)], 32u32), |q, n| { let r = flat_r(q); if n.y < 0.0 { return full(0xD8D2C4) }; if r > 0.292 { return full(0x2C7FA6) }; if r > 0.255 { let k = 0.5 + 0.5 * cs(ang(q) * 16.0); return full(mix(0xF6EFE0, 0x3C96B8, 0.25 + 0.75 * k)) }; full(mix(0xFFF9EC, 0xE8DCC4, ramp(0.24, 0.0, r) * 0.6 + 0.2 * fuzz(q, 9.0))) })
+    let l = coat(); let bl = sheet(8u64, 4u64, true, 40.0, |u, w| { let x = (u - 0.5) * 2.0; let wd = 0.125 * std.f32.sqrt(mx(0.0, 1.0 - x * x * x * x)) * (1.0 - 0.12 * x); let z = (0.5 - w) * 2.0; let r = v(x * 0.265, 0.0, z * wd).length(); v(x * 0.265, 0.033 + 0.030 * ramp(0.17, 0.29, r) + 0.004 * abs_(z) + 0.005 * sn(x * 13.0) * abs_(z), z * wd) })
+    lay(mut l, bl, yaw(14.0, v(0.0, 0.0, 0.0)), |q, n| full(mix(mix(0x2F7436, 0x7DB84A, 0.4 + 0.6 * abs_(sn(q.x * 48.0))), 0xC6DC7A, ramp(0.012, 0.0, abs_(q.z)))))
+    // herbs
+    for i in 0..4 { lay(mut l, frond(0.50, 0.30), scaled(yaw(150.0 + 38.0 * i.to_f32(), v(-0.03 + 0.02 * i.to_f32(), 0.118, 0.01)), v(0.07, 0.07, 0.07)), |q, n| leafy(q, n, 0x357A2C, 0x9CD04E)) }
+    m.wear("root", "leaf", move l)
+    // the fish, lying on its side: head to -X
+    let body = sheet(12u64, 11u64, false, 60.0, |u, w| {
+        let a = u * TAU_; let x = -0.205 + 0.345 * w; let hgt = along([v(0.004, 0.0, 0.0), v(0.050, 0.0, 0.0), v(0.080, 0.0, 0.0), v(0.088, 0.0, 0.0), v(0.074, 0.0, 0.0), v(0.050, 0.0, 0.0), v(0.026, 0.0, 0.0), v(0.022, 0.0, 0.0)], w).x; let end = if w < 0.01 { 0.0 } else { 1.0 }
+        let gill = if w > 0.24 && w < 0.31 { 1.06f32 } else { 1.0f32 }; v(x, 0.074 + hgt * 0.52 * cs(a) * gill * end, hgt * sn(a) * gill * end + 0.012 * sn(w * 4.0))
+    })
+    let fc = coat(); let fx = yaw(14.0, v(0.0, 0.0, 0.0))
+    lay(mut fc, body, fx, |q, n| {
+        let c = mix(mix(0xF2B27A, 0xE4603A, ramp(0.01, -0.06, q.z)), 0xFBE2BE, ramp(0.02, 0.075, q.z)); let bar_ = abs_(q.x + 0.25 * q.z - 0.075 * std.f32.floor((q.x + 0.25 * q.z) / 0.075 + 0.5)); let k = ramp(0.020, 0.006, bar_) * ramp(-0.10, -0.06, q.x) * ramp(0.2, 0.6, n.y); full(mix(c, 0x6A2E14, 0.8 * k + 0.15 * fuzz(q, 30.0)))
+    })
+    a_fin(mut fc, fx, [pt(0.0, -0.016), pt(0.082, -0.078), pt(0.098, -0.058), pt(0.066, 0.0), pt(0.098, 0.058), pt(0.082, 0.078), pt(0.0, 0.016)], v(0.128, 0.072, 0.006))
+    a_fin(mut fc, fx, [pt(-0.075, 0.060), pt(0.050, 0.044), pt(0.066, 0.072), pt(0.010, 0.108), pt(-0.040, 0.104)], v(-0.01, 0.072, 0.0))
+    a_fin(mut fc, fx, [pt(-0.030, -0.066), pt(0.040, -0.052), pt(0.048, -0.086), pt(0.010, -0.098)], v(0.0, 0.072, 0.012))
+    lay(mut fc, frond(0.55, 0.15), scaled(fx.compose(yaw(100.0, v(-0.085, 0.126, 0.022))), v(0.075, 0.05, 0.075)), |q, n| full(mix(0xE46A3A, 0x9A3018, q.z))); m.wear("root", "skin", move fc)
+    let e = coat(); lay(mut e, orb(8u32, 6u64), scaled(fx.compose(at(-0.150, 0.103, -0.012)), v(0.015, 0.010, 0.015)), |q, n| full(if flat_r(q) < 0.6 { 0x14100E } else { 0xF6EAD0 })); m.wear("root", "eye", move e)
+    let li = coat(); for (x, z, r, tl) in [(0.115f32, 0.165f32, 0.0f32, 20.0f32), (0.045, 0.192, 40.0, 8.0), (-0.150, -0.150, 10.0, 14.0)] {
+        lay(mut li, lathe([p(0.0, 0.0), p(0.050, 0.0), p(0.056, 0.005), p(0.056, 0.014), p(0.051, 0.018), p(0.045, 0.018), p(0.0, 0.017)], 16u32), pose(r, v(1.0, 0.0, 0.3), tl, v(x, 0.040, z)), |q, n| { let rr = flat_r(q); if rr > 0.047 || n.y < 0.5 { full(0x4C9A2C) } else if rr > 0.040 { full(0xF2F6D0) } else { full(0xB6D84A) } })
+        let sp = mesh(); for i in 0..6 { let a = i.to_f32() * TAU_ / 6.0; let d = v(sn(a), 0.0, cs(a)); let s = v(cs(a), 0.0, -sn(a)); let y = v(0.0, 0.0195, 0.0); flat3(mut sp, d.mul(0.042).sub(s.mul(0.0035)).add(y), d.mul(0.042).add(s.mul(0.0035)).add(y), y) }; lay(mut li, sp, pose(r, v(1.0, 0.0, 0.3), tl, v(x, 0.040, z)), |q, n| full(0xF6FAE0)) }
+    m.wear("root", "fruit", move li); m
+}
+priv fn shell_rim(a: f32) -> f32 { let k = 0.262 * (1.0 - 0.10 * cs(a)) + 0.014 * cs(a * 13.0); let back = ramp(2.2, 3.14159, abs_(a)); k * (1.0 - 0.18 * back) }
+priv fn place(a: f32, r: f32, y: f32) -> bloodshot.V3 { let k = shell_rim(a) * r; v(sn(a) * k, y + 0.016 * r * r * sn(a * 6.0), 0.225 + cs(a) * k) }
+/// One half of an oyster: a thick, frilled, ribbed cup. Hinge at the origin, opening towards +Z, rim at y = 0 and the bowl hanging below.
+priv fn valve(mut out_: Coat, mut in_: Coat, x: bloodshot.Transform3D, deep: f32) {
+    let nu = 26u64
+    let o = sheet(nu, 5u64, false, 32.0, |u, w| { let a = -3.14159265 + u * TAU_; let r = [0.0f32, 0.42, 0.74, 0.93, 1.06, 0.985][(w * 5.0 + 0.5).to_u64()]; let y = [-1.0f32, -0.93, -0.66, -0.34, 0.02, 0.10][(w * 5.0 + 0.5).to_u64()]; let j = (w * 5.0 + 0.5).to_u64(); let step = if j == 2 || j == 3 { 0.026 * cs(a * 13.0) } else { 0.0 }; place(a, r + step, y * deep) })
+    lay(mut out_, o, x, |q, n| { let r = v(q.x, 0.0, q.z - 0.225).length(); let a = std.f32.atan2(q.x, q.z - 0.225); full(mix(mix(0x5E5468, 0xB8A6A4, 0.5 + 0.5 * sn(r * 95.0 + 1.5 * fuzz(q, 8.0))), 0xE6D8C8, 0.55 * ramp(0.21, 0.28, r) + 0.22 * cs(a * 13.0))) })
+    let i_ = sheet(nu, 4u64, false, 60.0, |u, w| { let a = -3.14159265 + u * TAU_; let k = (w * 4.0 + 0.5).to_u64(); let r = [0.985f32, 0.88, 0.70, 0.40, 0.0][k]; let y = [0.10f32, -0.16, -0.48, -0.70, -0.76][k]; place(a, r, y * deep) })
+    lay(mut in_, i_, x, |q, n| { let r = v(q.x, 0.0, q.z - 0.225).length(); full(mix(mix(0xFFF4EC, 0xE9C8E6, 0.5 + 0.5 * sn(r * 40.0 + 2.0 * fuzz(q, 5.0))), 0x9C8AC0, ramp(0.215, 0.27, r) * 0.75)) })
+}
+/// A pearl in an open oyster, on a little sand.
+pub fn pearl() -> Model {
+    let m = Model { name: "pearl" }; let o = coat(); let i_ = coat()
+    valve(mut o, mut i_, turn(v(1.0, 0.0, 0.0), -5.0, v(0.0, 0.104, -0.225)), 0.095)
+    valve(mut o, mut i_, turn(v(1.0, 0.0, 0.0), -64.0, v(0.0, 0.118, -0.215)).compose(turn(v(0.0, 0.0, 1.0), 180.0, v(0.0, 0.0, 0.0))), 0.085)
+    m.wear("root", "rock", move o); m.wear("root", "shell", move i_)
+    // the oyster itself: a soft frilled pillow
+    let s = coat(); lay(mut s, sheet(22u64, 4u64, false, 80.0, |u, w| { let a = u * TAU_; let k = (w * 4.0 + 0.5).to_u64(); let r = [0.182f32, 0.196, 0.150, 0.080, 0.0][k] + (if k < 2 { 0.012 * sn(a * 8.0) } else { 0.0 }); let y = [0.062f32, 0.080, 0.086, 0.072, 0.064][k] + (if k < 2 { 0.008 * sn(a * 8.0 + 1.0) } else { 0.0 }); v(sn(a) * r, y, cs(a) * r * 0.95 + 0.012) }), ix(), |q, n| full(mix(0xF6D6C4, 0xC98A9A, ramp(0.135, 0.20, flat_r(q)) + 0.15 * fuzz(q, 14.0)))); m.wear("root", "skin", move s)
+    let g = coat(); lay(mut g, orb(20u32, 12u64), scaled(at(0.0, 0.142, 0.020), v(0.078, 0.078, 0.078)), |q, n| full(mix(mix(0xFFF8F2, 0xF6D2DE, ramp(0.5, -0.7, q.y)), 0xCFE6F2, 0.55 * ramp(0.2, 0.9, q.x * 0.6 - q.z * 0.5)))); m.wear("root", "shell", move g)
+    let d = coat(); lay(mut d, lathe([p(0.0, 0.030), p(0.170, 0.026), p(0.255, 0.010), p(0.290, -0.020)], 20u32), ix(), |q, n| full(mix(0xE8CF9A, 0xF8E8C2, 0.5 + 0.5 * fuzz(q, 22.0))))
+    for (x, z, r) in [(0.235f32, 0.130f32, 0.022f32), (-0.215, 0.165, 0.016), (0.200, 0.185, 0.013)] { lay(mut d, orb(8u32, 5u64), scaled(at(x, 0.018, z), v(r, r * 0.7, r)), |q, n| full(mix(0xD86A5A, 0xFBE0CC, ramp(-0.2, 0.9, q.y)))) }; m.wear("root", "sand", move d); m
+}
+priv fn fan_rib(a: f32) -> f32 { abs_(sn((a / 2.80 + 0.5) * 34.5575)) }
+/// A scallop standing on its hinge, front to +Z: t runs from the hinge (0) to the rim (1). The two faces meet all round the edge.
+priv fn fan(u: f32, t: f32, side: f32) -> bloodshot.V3 {
+    let a = (u - 0.5) * 2.80; let h = fan_rib(a); let k = 0.345 * std.f32.pow(mx(0.02, cs(a)), 0.42) * t * (1.0 + 0.045 * h * t); let d = 2.0 * t - 0.92; let z = 0.080 * (1.0 - d * d) * (0.35 + 0.65 * cs(a)) + 0.017 * h * t * (1.0 - 0.35 * t)
+    let e = mx(0.0, 1.0 - t * t * t * t * t * t) * ramp(0.0, 0.12, u) * ramp(1.0, 0.88, u); v(sn(a) * k * 1.10, cs(a) * k, z - (if side < 0.0 { 0.030 * e } else { 0.0 }))
+}
+/// The first present of all: a big scallop on a tasselled cushion, with a turret shell, a cowrie and a pearl beside it.
+pub fn shell_gift() -> Model {
+    let m = Model { name: "shell_gift" }; let xf = turn(v(1.0, 0.0, 0.0), -15.0, v(0.0, 0.078, -0.055)); let c = coat()
+    lay(mut c, sheet(44u64, 8u64, false, 50.0, |u, w| fan(u, w, 1.0)), xf, |q, n| { let a = std.f32.atan2(q.x / 1.10, q.y); let t = v(q.x / 1.10, q.y, 0.0).length() / (0.345 * std.f32.pow(mx(0.02, cs(a)), 0.42)); let h = fan_rib(a); let g = mix(mix(0xE2503F, 0xF58E6C, ramp(0.05, 0.42, t)), mix(0xFFC79E, 0xFFF3E0, ramp(0.62, 1.0, t)), ramp(0.38, 0.72, t)); g = mix(g, 0xD0523F, 0.55 * ramp(0.10, 0.045, abs_(t - 0.52)) + 0.40 * ramp(0.07, 0.03, abs_(t - 0.80))); full(mix(g, 0xB8432F, 0.60 * ramp(0.55, 0.0, h))) })
+    let back = sheet(44u64, 4u64, false, 50.0, |u, w| fan(u, w, -1.0)); bloodshot.mesh_flip_winding(mut back); lay(mut c, back, xf, |q, n| full(mix(0xF7C6B0, 0xFFF6EA, ramp(0.05, 0.34, q.y))))
+    let ear = bloodshot.Mesh3D.extrude_polygon([pt(-0.098, -0.006), pt(0.098, -0.006), pt(0.082, 0.052), pt(0.0, 0.066), pt(-0.082, 0.052)], [], bloodshot.ExtrudeOptions { depth: 0.020, bevel: 0.005, bevel_segments: 1u32, centered: true }); lay(mut c, ear, xf.compose(at(0.0, 0.0, 0.004)), |q, n| full(mix(0xEE7A5E, 0xFFD9BC, ramp(0.03, 0.095, abs_(q.x)))))
+    // the small ones
+    let tur = lathe([p(0.0, 0.0), p(0.026, 0.002), p(0.052, 0.018), p(0.046, 0.040), p(0.049, 0.047), p(0.036, 0.070), p(0.039, 0.077), p(0.026, 0.100), p(0.028, 0.106), p(0.014, 0.128), p(0.0, 0.156)], 12u32); lay(mut c, tur, turn(v(0.45, 0.0, 1.0), -80.0, v(0.095, 0.142, 0.120)), |q, n| full(mix(mix(0xFFF1DC, 0xC9713C, 0.5 + 0.5 * sn(q.y * 190.0 + ang(q))), 0x8E4526, 0.5 * ramp(0.09, 0.15, q.y))))
+    lay(mut c, orb(14u32, 9u64), scaled(pose(38.0, v(1.0, 0.0, 0.0), 8.0, v(-0.150, 0.122, 0.105)), v(0.046, 0.034, 0.064)), |q, n| full(mix(mix(0xFFF0DA, 0xC77A3E, ramp(-0.45, 0.25, q.y)), 0x6E3418, 0.75 * ramp(0.55, 1.0, q.y + 0.35 * fuzz(q, 3.0))))); m.wear("root", "shell", move c)
+    let pr = coat(); lay(mut pr, orb(14u32, 9u64), scaled(at(-0.030, 0.112, 0.150), v(0.027, 0.027, 0.027)), |q, n| full(mix(0xF3D3E0, 0xFFFDF8, ramp(-0.7, 0.4, q.y)))); m.wear("root", "ceramic", move pr)
+    // a cushion fit for them
+    let cu = coat(); for s in [-1.0f32, 1.0f32] { let g = sheet(8u64, 8u64, false, 70.0, |u, w| { let x = u * 2.0 - 1.0; let z = (1.0 - w * 2.0); let e = (1.0 - x * x * x * x) * (1.0 - z * z * z * z); let dip = if s > 0.0 { 0.030 * ramp(0.75, 0.0, v(x, 0.0, z).length()) } else { 0.0 }; v(x * (0.262 - 0.030 * (1.0 - z * z)), 0.056 + s * (0.056 * std.f32.pow(mx(0.0, e), 0.45) - dip), z * (0.222 - 0.026 * (1.0 - x * x))) }); if s < 0.0 { bloodshot.mesh_flip_winding(mut g) }; lay(mut cu, g, ix(), |q, n| full(mix(mix(0x1C6E78, 0x3FB0A6, ramp(0.0, 0.10, q.y) + 0.15 * fuzz(q, 14.0)), 0x0E3E4C, 0.5 * ramp(0.020, 0.0, abs_(q.y - 0.056)) * ramp(0.15, 0.24, abs_(q.x))))) }; m.wear("root", "cloth", move cu)
+    let tz = coat(); for sx in [-1.0f32, 1.0f32] { for sz in [-1.0f32, 1.0f32] { let c0 = v(0.258 * sx, 0.056, 0.218 * sz); let d = v(0.75 * sx, 0.0, 0.66 * sz); lay(mut tz, noodle([c0, c0.add(d.mul(0.016)).add(v(0.0, -0.002, 0.0)), c0.add(d.mul(0.030)).add(v(0.0, -0.010, 0.0)), c0.add(d.mul(0.050)).add(v(0.0, -0.040, 0.0))], [0.006, 0.014, 0.008, 0.017], 6u64, 1u64), ix(), |q, n| full(mix(0xE8A52E, 0xFFDC7A, ramp(0.0, 0.06, q.y)))) } }; m.wear("root", "rope", move tz)
+    m
+}
+priv fn wave(a: f32, r: f32) -> f32 { ramp(0.15, 0.30, r) * (0.024 + 0.020 * sn(a * 2.0 + 0.7) + 0.013 * sn(a * 5.0 + 1.0)) }
+/// A woven sun hat with a band and a flower.
+pub fn hat() -> Model {
+    let m = Model { name: "hat" }
+    let pr = [p(0.285, 0.014), p(0.302, 0.022), p(0.292, 0.036), p(0.268, 0.033), p(0.262, 0.040), p(0.236, 0.038), p(0.230, 0.046), p(0.202, 0.045), p(0.196, 0.053), p(0.150, 0.056), p(0.143, 0.085), p(0.136, 0.150), p(0.116, 0.190), p(0.078, 0.208), p(0.050, 0.200), p(0.0, 0.192)]
+    let top = arc_lathe(pr, 30u64, 0.0, TAU_, 26.0, |a, r, y| (r + (if r > 0.28 { 0.005 * cs(a * 15.0) } else { 0.0 }), y + wave(a, r)))
+    let c = coat(); lay(mut c, top, ix(), |q, n| { let r = flat_r(q); let a = ang(q); let k = 0.5 + 0.5 * cs(a * 15.0) * (if fract_(r * 30.0) > 0.5 { 1.0 } else { -1.0 }); full(mix(mix(0xC99440, 0xF6DC96, 0.35 + 0.5 * k + 0.2 * fuzz(q, 9.0)), 0x9A6426, 0.6 * ramp(0.160, 0.140, r) * ramp(0.10, 0.05, q.y) + 0.45 * ramp(0.285, 0.302, r))) })
+    let under = arc_lathe([p(0.0, 0.050), p(0.140, 0.040), p(0.285, 0.014)], 30u64, 0.0, TAU_, 50.0, |a, r, y| (r, y + wave(a, r))); let un_ = bend(under, 50.0, |q| q); let fl = mesh(); let i = 0u64; while i + 2 < un_.indices.len() { let a = un_.positions[un_.indices[i].to_u64()]; let b = un_.positions[un_.indices[i + 1].to_u64()]; let d = un_.positions[un_.indices[i + 2].to_u64()]; if a.sub(b).cross(d.sub(b)).y > 0.0 { flat3(mut fl, a, b, d) } else { flat3(mut fl, a, d, b) }; i += 3 }
+    lay(mut c, fl, ix(), |q, n| full(0x8A6028)); m.wear("root", "thatch", move c)
+    let b = coat(); lay(mut b, arc_lathe([p(0.1480, 0.054), p(0.1560, 0.060), p(0.1520, 0.096), p(0.1460, 0.101), p(0.1360, 0.100)], 26u64, 0.0, TAU_, 40.0, |a, r, y| (r, y + 0.003 * sn(a * 3.0))), ix(), |q, n| full(mix(mix(0xD8362C, 0xF05A3A, ramp(0.05, 0.10, q.y)), 0x8A1E22, 0.4 * ramp(0.2, 0.9, sn(ang(q) * 13.0)))))
+    for s in [-1.0f32, 1.0f32] { let t = sheet(4u64, 1u64, true, 60.0, |u, w| { let a = -0.62 + s * (0.10 + 0.22 * u) ; let r = 0.158 + 0.085 * u; v(sn(a) * r + 0.014 * (w - 0.5) * s, 0.082 - 0.030 * u + 0.016 * sn(u * 5.0) + (w - 0.5) * 0.034, cs(a) * r) }); lay(mut b, t, ix(), |q, n| full(mix(0xE84634, 0x9A2224, ramp(0.09, 0.05, q.y)))) }; m.wear("root", "cloth", move b)
+    let pc = coat(); let cc = coat(); let lc = coat()
+    let fp = v(sn(0.62) * 0.166, 0.092, cs(0.62) * 0.166); let fx = turn(v(cs(0.62), 0.0, -sn(0.62)), 58.0, fp)
+    for i in 0..3 { lay(mut lc, frond(0.5, 0.3), scaled(fx.compose(yaw(35.0 + 120.0 * i.to_f32(), v(0.0, -0.004, 0.0))), v(0.12, 0.12, 0.12)), |q, n| leafy(q, n, 0x2C6E34, 0x86C254)) }
+    bloom(mut pc, mut cc, fx.compose(at(0.0, 0.008, 0.0)), 0.088, 0xFFF6EA, 0xFFC63A, 0xF09A1E)
+    bloom(mut pc, mut cc, turn(v(cs(1.15), 0.0, -sn(1.15)), 60.0, v(sn(1.15) * 0.162, 0.080, cs(1.15) * 0.162)), 0.058, 0xFF8A9A, 0xFFE0A0, 0xFFC02A)
+    m.wear("root", "leaf", move lc); m.wear("root", "petal", move pc); m.wear("root", "fruit", move cc); m
+}
+priv fn fract_(x: f32) -> f32 { x - std.f32.floor(x) }
+/// Wraps something drawn flat (facing +Z) round an upright cylinder.
+priv fn wrap(g: bloodshot.Mesh3D, most: f32, r: f32, y: f32, crease: f32) -> bloodshot.Mesh3D { bend(dice(g, most), crease, |q| { let a = q.x / r; let k = r + q.z; v(sn(a) * k, q.y + y, cs(a) * k) }) }
+/// A raised flat shape with softened edges, standing on z = 0.
+priv fn stamp(pts: [bloodshot.Point2], z0: f32, h: f32, b: f32) -> bloodshot.Mesh3D {
+    let g = bloodshot.Mesh3D.extrude_polygon(pts, [], bloodshot.ExtrudeOptions { depth: h + b, bevel: b, bevel_segments: 1u32, centered: true }); let o = mesh(); let low = -(h + b) * 0.5 + b + 0.0001; let up = v(0.0, 0.0, z0 + (h - b) * 0.5); let i = 0u64
+    while i + 2 < g.indices.len() { let a = g.indices[i].to_u64(); let c = g.indices[i + 1].to_u64(); let d = g.indices[i + 2].to_u64(); if g.positions[a].z > low || g.positions[c].z > low || g.positions[d].z > low { smooth3(mut o, g.positions[a].add(up), g.positions[c].add(up), g.positions[d].add(up), g.normals[a], g.normals[c], g.normals[d]) }; i += 3 }
+    o
+}
+priv fn disc_pts(cx: f32, cy: f32, rx: f32, ry: f32, n: u64) -> Vec<bloodshot.Point2> { let o: Vec<bloodshot.Point2> = []; for i in 0..n { let a = i.to_f32() * TAU_ / n.to_f32(); o.push(pt(cx + rx * cs(a), cy + ry * sn(a))) }; o }
+priv fn put_on(mut c2: Coat, g: bloodshot.Mesh3D, lo: u32, hi: u32, y0: f32, y1: f32) { lay(mut c2, wrap(g, 0.110, 0.205, 0.0, 40.0), ix(), |q, n| full(mix(lo, hi, ramp(y0, y1, q.y) + 0.12 * fuzz(q, 30.0)))) }
+/// World's Best Volcano: a stoneware mug with a proud little volcano on it, full of cocoa.
+pub fn mug() -> Model {
+    let m = Model { name: "mug" }; let c = coat(); let r = 0.205f32
+    lay(mut c, lathe([p(0.0, 0.010), p(0.140, 0.010), p(0.150, 0.0), p(0.172, 0.002), p(0.196, 0.022), p(r, 0.055), p(r, 0.230), p(r, 0.400), p(0.208, 0.424), p(0.204, 0.436), p(0.190, 0.438), p(0.182, 0.424), p(0.180, 0.360), p(0.180, 0.340)], 32u32), ix(), |q, n| { let sp = ramp(0.55, 0.75, fuzz(q, 60.0)); let g = mix(0x2E9AA6, 0x66C6C0, ramp(0.04, 0.42, q.y) + 0.12 * fuzz(q, 8.0)); if q.y < 0.030 { return full(0xC79A72) }; if q.y > 0.415 { return full(mix(0xF6E6C8, 0xC98A54, 0.4 + 0.4 * fuzz(q, 25.0))) }; if flat_r(q) < 0.183 { return full(0xF2E6CE) }; full(mix(g, 0xF6E6C8, 0.4 * sp)) })
+    lay(mut c, noodle([v(0.190, 0.355, 0.0), v(0.250, 0.372, 0.0), v(0.312, 0.345, 0.0), v(0.332, 0.260, 0.0), v(0.305, 0.170, 0.0), v(0.245, 0.118, 0.0), v(0.186, 0.118, 0.0)], [0.036, 0.029, 0.026, 0.026, 0.026, 0.028, 0.034], 8u64, 2u64), ix(), |q, n| full(mix(mix(0x2E9AA6, 0x66C6C0, ramp(0.04, 0.42, q.y)), 0xF6E6C8, 0.45 * ramp(0.31, 0.36, q.x))))
+    put_on(mut c, stamp([pt(-0.150, 0.090), pt(0.150, 0.090), pt(0.118, 0.140), pt(0.085, 0.200), pt(0.055, 0.268), pt(0.020, 0.252), pt(-0.020, 0.252), pt(-0.055, 0.268), pt(-0.085, 0.200), pt(-0.118, 0.140)], -0.004, 0.022, 0.008), 0x6A3A2A, 0xB4643C, 0.09, 0.26)
+    put_on(mut c, stamp([pt(-0.050, 0.262), pt(-0.052, 0.215), pt(-0.036, 0.196), pt(-0.024, 0.222), pt(-0.006, 0.228), pt(0.004, 0.182), pt(0.020, 0.182), pt(0.028, 0.226), pt(0.050, 0.238), pt(0.050, 0.262), pt(0.018, 0.276), pt(-0.018, 0.276)], 0.010, 0.016, 0.005), 0xFF5A1E, 0xFFC23A, 0.19, 0.275)
+    for (x, y, k) in [(-0.012f32, 0.310f32, 0.026f32), (0.026, 0.338, 0.032), (-0.018, 0.362, 0.022)] { put_on(mut c, stamp(disc_pts(x, y, k * 1.25, k, 8u64).view_of(), -0.004, 0.018, 0.006), 0xF0DCC0, 0xFFFAF0, 0.29, 0.38) }
+    // a green shore, two eyes and a smile
+    put_on(mut c, stamp([pt(-0.200, 0.074), pt(0.200, 0.074), pt(0.190, 0.096), pt(0.100, 0.104), pt(0.0, 0.098), pt(-0.100, 0.106), pt(-0.190, 0.096)], -0.004, 0.028, 0.006), 0x3E7A34, 0x9CCB54, 0.07, 0.11)
+    for s in [-1.0f32, 1.0f32] { put_on(mut c, stamp(disc_pts(0.034 * s, 0.158, 0.010, 0.013, 6u64).view_of(), 0.012, 0.012, 0.003), 0x1C1210, 0x2A1A16, 0.1, 0.2) }
+    put_on(mut c, stamp([pt(-0.022, 0.136), pt(0.0, 0.122), pt(0.022, 0.136), pt(0.017, 0.140), pt(0.0, 0.130), pt(-0.017, 0.140)], 0.012, 0.011, 0.0), 0x1C1210, 0x2A1A16, 0.1, 0.2)
+    m.wear("root", "ceramic", move c)
+    let w = coat(); lay(mut w, lathe([p(0.181, 0.366), p(0.168, 0.372), p(0.0, 0.369)], 24u32), ix(), |q, n| full(mix(0x5A2C16, 0xA0663A, ramp(0.10, 0.18, flat_r(q)) + 0.5 * ramp(0.1, 0.7, fuzz(q, 16.0))))); m.wear("root", "fruit", move w)
+    let s = coat(); for (x, z, k, a) in [(0.045f32, 0.030f32, 0.052f32, 20.0f32), (-0.055, -0.020, 0.046, 60.0), (0.020, -0.075, 0.040, 5.0)] { let g = mesh(); bar(mut g, v(-k, -k * 0.75, -k), v(k, k * 0.75, k), k * 0.42); lay(mut s, g, pose(a, v(1.0, 0.0, 0.4), 12.0, v(x, 0.384, z)), |q, n| full(mix(0xF6D8C8, 0xFFF8EE, ramp(-0.5, 0.8, n.y)))) }; m.wear("root", "skin", move s); m
+}
+priv fn crumb(q: bloodshot.V3, yb: f32) -> u32 { let y = q.y - yb; if y > 0.0695 && y < 0.0885 { full(mix(0xFFF4E4, 0xE23A48, ramp(-0.2, 0.6, fuzz(q, 40.0)))) } else { full(mix(mix(0xE2A254, 0xF8D48C, 0.55 + 0.45 * fuzz(q, 38.0)), 0xB06A2A, 0.5 * ramp(0.225, 0.236, flat_r(q)))) } }
+priv fn run(a: f32) -> f32 { let k = 0.5 + 0.5 * sn(a * 9.0 + 0.8 * sn(a * 4.0)); 0.022 + 0.072 * k * k * (0.65 + 0.35 * sn(a * 3.0 + 1.0)) }
+// pivot light 0.0 0.42 0
+/// A layer cake with a slice already gone, lava icing and one candle.
+pub fn cake() -> Model {
+    let m = Model { name: "cake" }
+    m.dyed("root", "ceramic", lathe([p(0.0, 0.012), p(0.110, 0.0), p(0.124, 0.006), p(0.080, 0.030), p(0.060, 0.062), p(0.090, 0.078), p(0.270, 0.084), p(0.298, 0.094), p(0.300, 0.106), p(0.284, 0.108), p(0.270, 0.100), p(0.0, 0.098)], 30u32), |q, n| { let r = flat_r(q); if r > 0.280 { full(mix(0xF2A0A8, 0xFFE8E4, 0.5 + 0.5 * cs(ang(q) * 15.0))) } else { full(mix(0xF6EEE4, 0xFFFBF4, ramp(0.0, 0.1, q.y))) } })
+    let a0 = 0.62f32; let a1 = 0.62 + TAU_ - 0.90; let s = coat(); let yb = 0.100f32
+    let sponge = [p(0.232, yb), p(0.236, yb + 0.062), p(0.230, yb + 0.070), p(0.226, yb + 0.074), p(0.226, yb + 0.084), p(0.230, yb + 0.088), p(0.236, yb + 0.096), p(0.236, yb + 0.150), p(0.228, yb + 0.162)]
+    lay(mut s, arc_lathe(sponge, 20u64, a0, a1, 30.0, same), ix(), |q, n| crumb(q, yb))
+    // the cut faces, in layers
+    for e in 0..2 { let a = if e == 0 { a0 } else { a1 }; let d = v(sn(a), 0.0, cs(a)); let g = mesh(); for i in 0..5 { let y0 = yb + [0.0f32, 0.070, 0.088][if i < 2 { 0u64 } else if i < 4 { 1u64 } else { 2u64 }] ; let k = i.to_f32(); let r0 = 0.0f32; let r1 = 0.234f32; let (ya, yb2) = if i == 0 { (yb, yb + 0.0690) } else if i == 1 { (yb + 0.0700, yb + 0.0880) } else if i == 2 { (yb + 0.0890, yb + 0.162) } else { (0.0f32, 0.0f32 + 0.0 * k * y0) }; if yb2 <= ya { continue }; for j in 0..3 { let ra = r0 + (r1 - r0) * j.to_f32() / 3.0; let rb = r0 + (r1 - r0) * (j + 1).to_f32() / 3.0; let p0 = d.mul(ra).add(v(0.0, ya, 0.0)); let p1 = d.mul(rb).add(v(0.0, ya, 0.0)); let p2 = d.mul(rb).add(v(0.0, yb2, 0.0)); let p3 = d.mul(ra).add(v(0.0, yb2, 0.0)); if e == 1 { flat3(mut g, p0, p2, p1); flat3(mut g, p0, p3, p2) } else { flat3(mut g, p0, p1, p2); flat3(mut g, p0, p2, p3) } } }; lay(mut s, g, ix(), |q, n| crumb(q, yb)) }
+    m.wear("root", "skin", move s)
+    // icing: a thick top that runs down in drips
+    let ic = coat();
+    let icing = arc_lathe([p(0.236, -1.0), p(0.252, -0.80), p(0.253, 0.0), p(0.246, 0.018), p(0.222, 0.027), p(0.0, 0.024)], 38u64, a0, a1, 50.0, |a, r, y| if y < -0.9 { (r, yb + 0.162 - run(a) - 0.006) } else if y < -0.5 { (r, yb + 0.162 - run(a) + 0.006) } else { (r, yb + 0.162 + y) })
+    lay(mut ic, icing, ix(), |q, n| full(mix(mix(0xE8391E, 0xFF8A2A, ramp(yb + 0.08, yb + 0.19, q.y) + 0.2 * fuzz(q, 12.0)), 0xFFC64A, 0.7 * ramp(0.06, 0.0, abs_(fuzz(q, 13.0))) * ramp(0.7, 0.9, n.y))))
+    for a in [a0, a1] { let d = v(sn(a), 0.0, cs(a)); let g = mesh(); let o = d.mul(0.0); let f = [o.add(v(0.0, yb + 0.160, 0.0)), d.mul(0.250).add(v(0.0, yb + 0.160, 0.0)), d.mul(0.252).add(v(0.0, yb + 0.172, 0.0)), d.mul(0.222).add(v(0.0, yb + 0.189, 0.0)), o.add(v(0.0, yb + 0.186, 0.0))]; let nd = v(-d.z, 0.0, d.x).mul(if a < 3.0 { 0.0012 } else { -0.0012 }); let lo = yb + 0.162 - run(a); let w0 = d.mul(0.232).add(nd).add(v(0.0, yb + 0.161, 0.0)); let w1 = d.mul(0.236).add(nd).add(v(0.0, lo - 0.006, 0.0)); let w2 = d.mul(0.252).add(nd).add(v(0.0, lo + 0.006, 0.0)); let w3 = d.mul(0.2525).add(nd).add(v(0.0, yb + 0.172, 0.0)); if a < 3.0 { flat3(mut g, w0, w1, w2); flat3(mut g, w0, w2, w3) } else { flat3(mut g, w0, w2, w1); flat3(mut g, w0, w3, w2) }; for i in 1..4 { if a < 3.0 { flat3(mut g, f[0], f[i], f[i + 1]) } else { flat3(mut g, f[0], f[i + 1], f[i]) } }; lay(mut ic, g, ix(), |q, n| full(0xF2582A)) }
+    m.wear("root", "fruit", move ic)
+    // cream kisses and cherries round the top
+    let cr = coat(); let ch = coat(); let y = yb + 0.186
+    for i in 0..7 { let a = a0 + 0.22 + (a1 - a0 - 0.44) * i.to_f32() / 6.0; let q = v(sn(a) * 0.188, y, cs(a) * 0.188); lay(mut cr, arc_lathe([p(0.038, 0.0), p(0.042, 0.012), p(0.027, 0.030), p(0.0, 0.052)], 12u64, 0.0, TAU_, 60.0, |b, r, h| (r * (1.0 + 0.13 * cs(b * 6.0)), h)), yaw(i.to_f32() * 31.0, q), |w, n| full(mix(0xF2DCCB, 0xFFFDF6, ramp(0.0, 0.03, w.y)))); if i % 2 == 0 { lay(mut ch, orb(8u32, 5u64), scaled(at(q.x, y + 0.056, q.z), v(0.024, 0.023, 0.024)), |w, n| full(mix(0x8E1026, 0xE8304A, ramp(-0.5, 0.8, w.y)))) } }
+    m.wear("root", "foam", move cr); m.wear("root", "fruit", move ch)
+    let cd = coat(); lay(mut cd, noodle([v(0.0, y - 0.004, 0.0), v(0.0, y + 0.060, 0.0), v(0.0, y + 0.125, 0.0)], [0.016, 0.0155, 0.014], 8u64, 3u64), ix(), |q, n| full(if fract_((q.y * 26.0) + ang(q) / TAU_) > 0.5 { 0x3AA6C8 } else { 0xFFF8EC })); m.wear("root", "ceramic", move cd)
+    flame(mut m, v(0.0, y + 0.128, 0.0), 0.050); m
+}
+/// A flame on a wick; the flame is the node that flickers.
+priv fn flame(mut m: Model, c: bloodshot.V3, h: f32) {
+    let w = coat(); lay(mut w, noodle([c.add(v(0.0, -h * 0.15, 0.0)), c.add(v(h * 0.03, h * 0.30, 0.0))], [h * 0.055, h * 0.045], 5u64, 1u64), ix(), |q, n| full(0x2A1C18)); m.wear("root", "rope", move w)
+    let f = coat(); lay(mut f, lathe([p(0.0, 0.0), p(0.17, 0.06), p(0.26, 0.24), p(0.235, 0.46), p(0.14, 0.74), p(0.05, 0.95), p(0.0, 1.08)], 9u32), scaled(at(c.x, c.y + h * 0.12, c.z), v(h, h, h)), |q, n| full(mix(mix(0xFF6A1E, 0xFFD25A, ramp(0.0, 0.5, q.y)), 0xFF9A2A, ramp(0.7, 1.05, q.y)))); m.wear("light", "lantern", move f)
+}
+priv fn edge(a: f32) -> f32 { 0.012 * sn(a * 2.0 + 0.5) + 0.008 * sn(a * 5.0) }
+// pivot light 0.0 0.326 0
+/// A fat, dripping candle in a glazed dish with a finger ring.
+pub fn candle() -> Model {
+    let m = Model { name: "candle" }
+    let d = coat(); lay(mut d, lathe([p(0.0, 0.006), p(0.170, 0.006), p(0.182, 0.0), p(0.200, 0.004), p(0.252, 0.040), p(0.276, 0.078), p(0.274, 0.092), p(0.258, 0.092), p(0.240, 0.062), p(0.190, 0.032), p(0.0, 0.028)], 30u32), ix(), |q, n| { let r = flat_r(q); if q.y > 0.074 { full(mix(0xF0D8B0, 0xB4703C, 0.4 + 0.4 * fuzz(q, 25.0))) } else { full(mix(mix(0x2A4E8A, 0x4C86C0, ramp(0.0, 0.08, q.y) + 0.25 * fuzz(q, 12.0)), 0x8CC4DC, 0.5 * ramp(0.20, 0.12, r) * ramp(0.0, 0.5, n.y))) } })
+    let t = bloodshot.mesh_torus(0.046, 0.0155, 14u64, 7u64); lay(mut d, t, turn(v(0.0, 0.0, 1.0), 0.0, v(0.0, 0.0, 0.0)).compose(turn(v(1.0, 0.0, 0.0), 90.0, v(0.300, 0.066, 0.0))), |q, n| full(mix(0x2A4E8A, 0x5C96CC, ramp(-0.5, 0.8, n.y)))); m.wear("root", "ceramic", move d)
+    // the wax
+    let w = coat(); 
+    lay(mut w, arc_lathe([p(0.150, 0.026), p(0.132, 0.050), p(0.121, 0.100), p(0.118, 0.300), p(0.112, 0.332), p(0.098, 0.336), p(0.076, 0.312), p(0.0, 0.304)], 24u64, 0.0, TAU_, 60.0, |a, r, y| (r * (1.0 + (if y < 0.04 { 0.10 * sn(a * 5.0) } else { 0.02 * sn(a * 3.0) })), y + (if y > 0.31 { edge(a) } else { 0.0 }))), ix(), |q, n| full(mix(mix(0xE8C48C, 0xFFF2D4, ramp(0.02, 0.26, q.y) + 0.12 * fuzz(q, 11.0)), 0xFFB45A, 0.75 * ramp(0.105, 0.03, flat_r(q)) * ramp(0.28, 0.30, q.y))))
+    for (a, len, k) in [(0.3f32, 0.190f32, 0.0190f32), (0.85, 0.100, 0.0155), (1.9, 0.150, 0.0175), (3.1, 0.210, 0.0190), (4.2, 0.090, 0.0150), (5.4, 0.170, 0.0175)] { let e = v(sn(a), 0.0, cs(a)); let y0 = 0.334 + edge(a); lay(mut w, noodle([e.mul(0.092).add(v(0.0, y0 - 0.008, 0.0)), e.mul(0.111).add(v(0.0, y0 - 0.004, 0.0)), e.mul(0.120).add(v(0.0, y0 - 0.040, 0.0)), e.mul(0.121).add(v(0.0, y0 - len, 0.0)), e.mul(0.119).add(v(0.0, y0 - len - 0.020, 0.0))], [k * 0.6, k * 0.8, k * 0.75, k * 1.2, k * 0.5], 6u64, 1u64), ix(), |q, n| full(mix(0xFFF6E2, 0xF2D8A8, ramp(0.30, 0.10, q.y)))) }
+    m.wear("root", "ceramic", move w); flame(mut m, v(0.0, 0.308, 0.0), 0.150)
+    // a few petals in the dish
+    let pc = coat(); for i in 0..4 { let a = 0.8 + 1.4 * i.to_f32(); lay(mut pc, petal_(0.62, 0.5), scaled(yaw(60.0 * i.to_f32(), v(sn(a) * 0.196, 0.046, cs(a) * 0.196)), v(0.062, 0.062, 0.062)), |q, n| full(mix(0xFFD0D8, 0xF0587A, q.z))) }; m.wear("root", "petal", move pc); m
+}
+priv fn mitre(a: bloodshot.V3, b: bloodshot.V3, i: u64, q: bloodshot.Point2, s: u64) -> bloodshot.V3 { let d = b.sub(a).unit(); let inw = v(-d.y, d.x, 0.0); let base = if s == 0 { a.add(d.mul(q.x)) } else if s == 1 { a.add(b).mul(0.5).add(inw.mul(0.004 * sn(i.to_f32() * 2.0))) } else { b.sub(d.mul(q.x)) }; base.add(inw.mul(q.x)).add(v(0.0, 0.0, q.y)) }
+priv fn lick(mut o: Coat, x: bloodshot.Transform3D, pts: [bloodshot.Point2], z: f32, lo: u32, hi: u32, most: f32) { let g = dice(stamp(pts, z, 0.007, 0.0025), most); lay(mut o, g, x, |q, n| full(mix(lo, hi, 0.5 + 0.55 * sn(q.x * 41.0 + q.y * 63.0 + 2.0 * fuzz(q, 11.0))))) }
+/// A child's painting of you, framed in driftwood, on a little stand.
+pub fn painting() -> Model {
+    let m = Model { name: "painting" }; let x = turn(v(1.0, 0.0, 0.0), -13.0, v(0.0, 0.012, 0.045)); let hw = 0.300f32; let h = 0.500f32; let t = 0.052f32
+    // four mitred sticks, each a little out of true
+    let f = coat(); let fr = [pt(0.0, -0.022), pt(t, -0.022), pt(t, 0.006), pt(t * 0.80, 0.016), pt(t * 0.35, 0.026), pt(t * 0.10, 0.022), pt(0.0, 0.010)]
+    let c4 = [v(-hw, 0.0, 0.0), v(hw, 0.0, 0.0), v(hw, h, 0.0), v(-hw, h, 0.0)]
+    for i in 0..4 { let a = c4[i]; let b = c4[(i + 1) % 4]; let d = b.sub(a).unit(); let inw = v(-d.y, d.x, 0.0); let g = mesh(); let n = 7u64; for k in 0..n { let q0 = fr[k]; let q1 = fr[(k + 1) % n]; for s in 0..2 { let p0 = mitre(a, b, i, q0, s); let p1 = mitre(a, b, i, q0, s + 1); let p2 = mitre(a, b, i, q1, s + 1); let p3 = mitre(a, b, i, q1, s); flat3(mut g, p0, p2, p1); flat3(mut g, p0, p3, p2) } }
+        lay(mut f, turned_out(g.creased_normals(32.0), a.add(b).mul(0.5).add(inw.mul(t * 0.5))), x, |q, n| { let l = if i % 2 == 0 { q.x } else { q.y }; let o = if i % 2 == 0 { q.y } else { q.x }; full(mix(mix(0x8A6A4A, 0xD8BE98, 0.5 + 0.4 * sn(o * 260.0 + 2.0 * sn(l * 14.0 + i.to_f32())) + 0.2 * fuzz(q, 12.0)), 0x5A4030, 0.5 * ramp(0.01, -0.02, q.z))) }) }
+    // rope at the corners is a nail; the leg is behind
+    let lg = mesh(); strut(mut lg, v(0.0, 0.330, -0.020), v(0.0, 0.040, -0.190), 0.040, 0.016); bar(mut lg, v(-hw + 0.03, 0.03, -0.020), v(hw - 0.03, h - 0.03, -0.012), 0.0); lay(mut f, lg, x, |q, n| full(mix(0x7A5C3E, 0xA98660, 0.5 + 0.5 * fuzz(q, 18.0)))); m.wear("root", "wood", move f)
+    let nl = coat(); for q in c4 { lay(mut nl, bloodshot.Mesh3D.icosphere(1.0, 1u32), scaled(x.compose(at(q.x * 0.915, h * 0.5 + (q.y - h * 0.5) * 0.898, 0.024)), v(0.011, 0.011, 0.007)), |w, n| full(mix(0x8A6424, 0xF2CE72, ramp(-0.2, 0.9, w.y)))) }; m.wear("root", "brass", move nl)
+    // the picture: thick poster paint, a layer at a time
+    let pa = coat(); let pg = mesh(); bar(mut pg, v(-hw + t * 0.7, t * 0.7, -0.012), v(hw - t * 0.7, h - t * 0.7, -0.002), 0.0); lay(mut pa, dice(pg, 0.17), x, |q, n| full(mix(0xFBF3DF, 0xE8DCC0, 0.5 + 0.5 * fuzz(q, 14.0)))); m.wear("root", "paper", move pa)
+    let c = coat(); 
+    let l = -hw + t + 0.006; let r = hw - t - 0.006; let b = t + 0.006; let u = h - t - 0.006
+    lick(mut c, x, [pt(l + 0.008, 0.205), pt(r - 0.004, 0.196), pt(r, u - 0.010), pt(0.120, u), pt(-0.060, u - 0.012), pt(l, u - 0.002)], -0.006, 0x5CB4E4, 0x9AD8F2, 0.13)
+    lick(mut c, x, [pt(l, b + 0.004), pt(-0.05, b), pt(r, b + 0.006), pt(r - 0.006, 0.150), pt(0.10, 0.162), pt(0.0, 0.150), pt(-0.12, 0.164), pt(l + 0.004, 0.148)], -0.004, 0x1E6EB4, 0x3C98D0, 0.13)
+    lick(mut c, x, [pt(-0.210, 0.142), pt(-0.10, 0.128), pt(0.06, 0.126), pt(0.215, 0.140), pt(0.200, 0.182), pt(0.09, 0.206), pt(-0.08, 0.204), pt(-0.195, 0.184)], -0.0015, 0x4CA03A, 0x86C84A, 0.2)
+    lick(mut c, x, [pt(-0.150, 0.176), pt(0.145, 0.170), pt(0.082, 0.262), pt(0.050, 0.342), pt(0.012, 0.326), pt(-0.030, 0.344), pt(-0.076, 0.258)], 0.001, 0x8A4A2A, 0xB8683A, 0.2)
+    lick(mut c, x, [pt(-0.036, 0.350), pt(-0.052, 0.300), pt(-0.034, 0.284), pt(-0.016, 0.312), pt(0.002, 0.300), pt(0.010, 0.256), pt(0.028, 0.256), pt(0.030, 0.306), pt(0.058, 0.318), pt(0.054, 0.352), pt(0.030, 0.392), pt(0.012, 0.362), pt(-0.006, 0.402), pt(-0.018, 0.364)], 0.0035, 0xF0341E, 0xFF7A1E, 0.3)
+    // the sun is in the corner, where the sun lives
+    lick(mut c, x, disc_pts(-0.180, 0.382, 0.036, 0.036, 9u64).view_of(), 0.000, 0xFFC81E, 0xFFE25A, 0.3); let sr = mesh(); for i in 0..7 { let a = -2.6 + i.to_f32() * 0.62; let d = v(cs(a), sn(a), 0.0); let e = v(-d.y, d.x, 0.0); let q = v(-0.180, 0.382, 0.004); flat3(mut sr, q.add(d.mul(0.046)).sub(e.mul(0.006)), q.add(d.mul(0.080)), q.add(d.mul(0.046)).add(e.mul(0.006))) }; lay(mut c, sr, x, |q, n| full(0xFFD02E))
+    for (cx, cy, k) in [(0.105f32, 0.398f32, 0.026f32), (0.138, 0.410, 0.030), (0.172, 0.400, 0.024)] { lick(mut c, x, disc_pts(cx, cy, k, k * 0.8, 7u64).view_of(), 0.000, 0xF4F4EE, 0xFFFFFF, 0.3) }
+    // a face, because you have one
+    for s in [-1.0f32, 1.0f32] { lick(mut c, x, disc_pts(0.034 * s - 0.006, 0.232, 0.0095, 0.0125, 6u64).view_of(), 0.0035, 0x1A1412, 0x1A1412, 0.3) }; lick(mut c, x, [pt(-0.040, 0.210), pt(-0.006, 0.190), pt(0.028, 0.210), pt(0.021, 0.215), pt(-0.006, 0.200), pt(-0.033, 0.215)], 0.0035, 0x1A1412, 0x2A1A14, 0.3)
+    // two people holding hands
+    for (px, cl, k) in [(-0.172f32, 0xE84A7Au32, 1.0f32), (0.180, 0xF2B21E, 0.85)] { lick(mut c, x, [pt(px - 0.018 * k, 0.140), pt(px + 0.018 * k, 0.140), pt(px + 0.005, 0.140 + 0.044 * k), pt(px - 0.005, 0.140 + 0.044 * k)], 0.0035, cl, cl, 0.3); lick(mut c, x, disc_pts(px, 0.140 + 0.058 * k, 0.014 * k, 0.015 * k, 6u64).view_of(), 0.0035, 0x9A5A34, 0x9A5A34, 0.3) }
+    m.wear("root", "paint", move c); m
+}
+/// Makes every face look away from a point.
+priv fn turned_out(g: bloodshot.Mesh3D, c: bloodshot.V3) -> bloodshot.Mesh3D { let bad = 0.0f32; let i = 0u64; while i + 2 < g.indices.len() { let a = g.positions[g.indices[i].to_u64()]; let b = g.positions[g.indices[i + 1].to_u64()]; let d = g.positions[g.indices[i + 2].to_u64()]; let n = b.sub(a).cross(d.sub(a)); bad += n.dot(a.add(b).add(d).mul(1.0 / 3.0).sub(c)); i += 3 }; let o = mesh(); put(mut o, g, at(0.0, 0.0, 0.0)); if bad < 0.0 { bloodshot.mesh_flip_winding(mut o) }; o }
+/// A brass cup on a dark plinth: first prize, only entrant.
+pub fn trophy() -> Model {
+    let m = Model { name: "trophy" }; let c = coat()
+    lay(mut c, lathe([p(0.0, 0.118), p(0.096, 0.118), p(0.104, 0.126), p(0.098, 0.138), p(0.060, 0.152), p(0.030, 0.178), p(0.026, 0.204), p(0.044, 0.212), p(0.046, 0.222), p(0.030, 0.232), p(0.052, 0.252), p(0.118, 0.300), p(0.150, 0.370), p(0.158, 0.470), p(0.172, 0.520), p(0.178, 0.532), p(0.168, 0.540), p(0.156, 0.524), p(0.142, 0.470), p(0.120, 0.360), p(0.0, 0.300)], 26u32), ix(), |q, n| full(mix(mix(0xB87A22, 0xFFD668, ramp(0.10, 0.52, q.y) + 0.15 * fuzz(q, 9.0)), 0x7A4A16, 0.55 * ramp(0.05, 0.02, abs_(q.y - 0.222)) * ramp(0.06, 0.03, flat_r(q)) + 0.5 * ramp(0.52, 0.32, q.y) * ramp(0.158, 0.13, flat_r(q)) * ramp(0.32, 0.36, q.y) * (if n.y > 0.2 { 1.0 } else { 0.0 }))))
+    for s in [-1.0f32, 1.0f32] { lay(mut c, noodle([v(0.146 * s, 0.462, 0.0), v(0.205 * s, 0.490, 0.0), v(0.262 * s, 0.462, 0.0), v(0.268 * s, 0.392, 0.0), v(0.210 * s, 0.330, 0.0), v(0.126 * s, 0.312, 0.0)], [0.017, 0.015, 0.017, 0.018, 0.015, 0.018], 7u64, 2u64), ix(), |q, n| full(mix(0xC88A2C, 0xFFE084, ramp(0.30, 0.49, q.y)))); lay(mut c, orb(8u32, 5u64), scaled(at(0.276 * s, 0.462, 0.0), v(0.020, 0.020, 0.020)), |q, n| full(0xFFE084)) }
+    m.wear("root", "brass", move c)
+    // a volcano medal on the front
+    let e = coat(); lay(mut e, wrap(stamp([pt(-0.078, 0.0), pt(0.078, 0.0), pt(0.030, 0.088), pt(0.012, 0.080), pt(-0.012, 0.080), pt(-0.030, 0.088)], -0.004, 0.016, 0.006), 0.060, 0.154, 0.368, 40.0), ix(), |q, n| full(mix(0xA83A1E, 0xE8622A, ramp(0.36, 0.46, q.y)))); lay(mut e, wrap(stamp([pt(-0.024, 0.100), pt(-0.030, 0.062), pt(-0.014, 0.050), pt(-0.004, 0.072), pt(0.008, 0.044), pt(0.022, 0.066), pt(0.026, 0.100), pt(0.010, 0.124), pt(-0.008, 0.112)], 0.004, 0.014, 0.005), 0.060, 0.154, 0.368, 40.0), ix(), |q, n| full(mix(0xFFB03A, 0xFFF0A0, ramp(0.42, 0.49, q.y)))); m.wear("root", "paint", move e)
+    let w = coat(); let b = mesh(); bar(mut b, v(-0.150, 0.0, -0.150), v(0.150, 0.040, 0.150), 0.012); bar(mut b, v(-0.122, 0.036, -0.122), v(0.122, 0.120, 0.122), 0.014); lay(mut w, dice(b, 0.21), ix(), |q, n| full(mix(mix(0x2E1A12, 0x6A3A22, 0.5 + 0.4 * sn(q.y * 210.0 + 3.0 * fuzz(q, 6.0)) + 0.25 * fuzz(q, 13.0)), 0x9A6236, 0.35 * ramp(0.75, 0.6, abs_(n.y)) * ramp(0.2, 0.6, abs_(n.y))))); m.wear("root", "wood", move w)
+    let q_ = coat(); let pl = mesh(); bar(mut pl, v(-0.078, 0.054, 0.120), v(0.078, 0.104, 0.130), 0.004); lay(mut q_, pl, ix(), |q, n| full(mix(0xD89A34, 0xFFE28A, ramp(0.05, 0.11, q.y)))); m.wear("root", "brass", move q_)
+    let k = coat(); let ln = mesh(); for (x0, x1, y) in [(-0.056f32, 0.056f32, 0.091f32), (-0.044, 0.044, 0.080), (-0.050, 0.030, 0.069)] { bar(mut ln, v(x0, y - 0.0022, 0.1295), v(x1, y + 0.0022, 0.1315), 0.0) }; lay(mut k, ln, ix(), |q, n| full(0x4A2C12)); m.wear("root", "paint", move k); m
+}
+priv fn fold_at(mid: [bloodshot.V3], t: f32, o: f32) -> bloodshot.V3 { let a = along(mid, t - 0.006); let b = along(mid, t + 0.006); let d = b.sub(a).unit(); along(mid, t).add(v(0.0, d.z, -d.y).mul(o)) }
+priv fn hem(mid: [bloodshot.V3], s: f32, t: f32, o: f32) -> bloodshot.V3 { let q = fold_at(mid, t, o * 0.88); let x = 0.290 * s; v(x, q.y + 0.006 * sn(x * 11.0 + q.y * 9.0) * ramp(0.03, 0.12, q.y), q.z + 0.007 * sn(x * 8.0 + q.y * 30.0)) }
+/// A folded woven blanket with a fringe.
+pub fn blanket() -> Model {
+    let m = Model { name: "blanket" }; let c = coat(); let fr = coat()
+    // the side view: one thick cloth folded in three, walked round its outline
+    let mid: Vec<bloodshot.V3> = []; let w = 0.200f32; let hs = [0.032f32, 0.092, 0.152, 0.210]
+    for k in 0..4 { let y = hs[k]; let s = if k % 2 == 0 { 1.0f32 } else { -1.0f32 }; mid.push(v(0.0, y, -s * w * (if k == 0 { 1.02 } else { 0.90 }))); mid.push(v(0.0, y + 0.006, 0.0)); mid.push(v(0.0, y, s * w * (if k == 3 { 1.0 } else { 0.90 }))); if k < 3 { mid.push(v(0.0, (hs[k] + hs[k + 1]) * 0.5, s * (w + 0.026))) } }
+    let ns = 19u64; let th = 0.0285f32
+    let stripes = [(-0.290f32, 0xF6E7C8u32, 0xE4CFA4u32), (-0.250, 0xC8372E, 0xE4553A), (-0.180, 0xF6E7C8, 0xE4CFA4), (-0.158, 0x1F7A80, 0x35A09C), (-0.070, 0xF2B136, 0xFFCB5C), (-0.036, 0xC8372E, 0xE4553A), (0.036, 0xF2B136, 0xFFCB5C), (0.070, 0x1F7A80, 0x35A09C), (0.158, 0xF6E7C8, 0xE4CFA4), (0.180, 0xC8372E, 0xE4553A), (0.250, 0xF6E7C8, 0xE4CFA4), (0.290, 0u32, 0u32)]
+    for i in 0..11 {
+        let (x0, lo, hi) = stripes[i]; let (x1, z1, z2) = stripes[i + 1]; let ends = z1 == z2 && i == 10
+        let g = sheet(2u64 * ns + 2, 1u64, false, 70.0, |u, s| { let j = (u * (2u64 * ns + 2).to_f32() + 0.5).to_u64(); let (t, o) = if j <= ns { (j.to_f32() / ns.to_f32(), -th) } else if j < 2u64 * ns + 2 { ((2u64 * ns + 1 - j).to_f32() / ns.to_f32(), th) } else { (0.0f32, -th) }; let x = x0 + (x1 - x0) * s; let q = fold_at(mid.view_of(), t, o * (1.0 - 0.12 * ramp(0.24, 0.29, abs_(x)))); v(x, q.y + 0.006 * sn(x * 11.0 + q.y * 9.0) * ramp(0.03, 0.12, q.y), q.z + 0.007 * sn(x * 8.0 + q.y * 30.0)) }); bloodshot.mesh_flip_winding(mut g)
+        lay(mut c, g, ix(), |q, n| full(mix(mix(lo, hi, 0.5 + 0.5 * sn(q.z * 95.0 + 2.0 * fuzz(q, 10.0))), 0x3A2420, 0.40 * ramp(0.4, -0.9, n.y) + 0.0 * (if ends { 1.0 } else { 0.0 }))))
+    }
+    // end caps and tassels
+    for s in [-1.0f32, 1.0f32] {
+        let g = mesh(); for j in 0..ns { let t0 = j.to_f32() / ns.to_f32(); let t1 = (j + 1).to_f32() / ns.to_f32(); let a = hem(mid.view_of(), s, t0, -th); let b = hem(mid.view_of(), s, t1, -th); let d = hem(mid.view_of(), s, t1, th); let f = hem(mid.view_of(), s, t0, th); if s > 0.0 { flat3(mut g, a, d, b); flat3(mut g, a, f, d) } else { flat3(mut g, a, b, d); flat3(mut g, a, d, f) } }
+        lay(mut c, g, ix(), |q, n| full(mix(0xD8C49A, 0xB49A6C, 0.5 + 0.5 * fuzz(q, 30.0))))
+        for k in 0..4 { for j in 0..6 { let z = -0.170 + 0.068 * j.to_f32() + 0.010 * (rnd(k * 7 + j) - 0.5); let y = hs[k]; let r = 0.0115f32; let dz = 0.016 * (rnd(k * 11 + j + 50) - 0.5); lay(mut fr, noodle([v(0.284 * s, y, z), v(0.312 * s, y - 0.006, z + dz * 0.3), v(0.326 * s, mx(0.008, y - 0.046), z + dz)], [r * 0.8, r, r * 1.25], 3u64, 1u64), ix(), |q, n| full(mix(0xFFF4DC, 0xD8BC88, ramp(0.29, 0.34, abs_(q.x)) + 0.2 * fuzz(q, 40.0)))) } }
+    }
+    m.wear("root", "cloth", move c); m.wear("root", "rope", move fr); m
+}
+priv fn baked(q: bloodshot.V3, k: f32) -> u32 { full(mix(mix(0xF2C27A, 0xD98E3C, k + 0.3 * fuzz(q, 22.0)), 0x8A4A1C, 0.55 * ramp(0.45, 1.0, k + 0.4 * fuzz(q, 31.0)))) }
+/// A berry pie with a woven top, still warm.
+pub fn pie() -> Model {
+    let m = Model { name: "pie" }
+    m.dyed("root", "ceramic", lathe([p(0.0, 0.004), p(0.176, 0.004), p(0.186, 0.0), p(0.198, 0.006), p(0.258, 0.108), p(0.282, 0.116), p(0.286, 0.126), p(0.270, 0.130), p(0.240, 0.118)], 28u32), |q, n| { let k = 0.5 + 0.5 * cs(ang(q) * 15.0); if q.y > 0.112 { return full(mix(0xF6EBD6, 0xD0B48A, 0.3 + 0.3 * fuzz(q, 20.0))) }; full(mix(mix(0x2C6E8E, 0x58A8C0, ramp(0.0, 0.11, q.y)), 0xF2EBDC, 0.55 * k * ramp(0.02, 0.05, q.y))) })
+    m.dyed("root", "fruit", lathe([p(0.232, 0.128), p(0.200, 0.142), p(0.110, 0.158), p(0.0, 0.164)], 20u32), |q, n| full(mix(0x5A0F2E, 0xC4244E, 0.5 + 0.6 * fuzz(q, 26.0))))
+    let c = coat(); let nn = 48u64
+    lay(mut c, sheet(nn, 6u64, false, 60.0, |u, w| { let a = u * TAU_; let b = w * TAU_ + 0.6; let j = (u * nn.to_f32() + 0.5).to_u64() % 3; let k = [1.0f32, 1.18, 0.80][j]; let r = 0.250 + 0.034 * cs(b) * k; v(sn(a) * r, 0.146 + 0.026 * sn(b) * k, cs(a) * r) }), ix(), |q, n| baked(q, ramp(0.135, 0.175, q.y) * 0.8))
+    // the lattice: over, under
+    for d in 0..2 { for i in 0..5 { let o = -0.172 + 0.086 * i.to_f32(); let half = std.f32.sqrt(mx(0.0, 0.236 * 0.236 - o * o)); let wd = 0.0235f32; let n = 6u64
+        let g = sheet(4u64, n, false, 40.0, |u, w| { let l = (w * 2.0 - 1.0) * half; let k = ((u * 4.0 + 0.5).to_u64()) % 4; let (cx, cy) = [(-1.0f32, -0.004f32), (1.0, -0.004), (0.74, 0.015), (-0.74, 0.015)][k]; let sg = if i % 2 == d % 2 { 1.0f32 } else { -1.0f32 }; let r = v(l, 0.0, o).length(); let y = 0.150 + 0.022 * (1.0 - r * r / 0.056) + 0.0055 * sg * cs(l / 0.086 * 3.14159265) + cy; let x = o + cx * wd; if d == 0 { v(x, y, -l) } else { v(l, y, x) } })
+        lay(mut c, turned_up(g), ix(), |q, nn2| baked(q, 0.25 + 0.55 * ramp(0.150, 0.185, q.y)))
+    } }
+    m.wear("root", "skin", move c)
+    let b = coat(); let l = coat(); for (x, z, r) in [(0.010f32, 0.012f32, 0.030f32), (-0.034, -0.006, 0.026), (0.002, -0.036, 0.025)] { lay(mut b, orb(8u32, 5u64), scaled(at(x, 0.200 + r * 0.4, z), v(r, r, r)), |q, n| full(mix(0x3A1450, 0x9A3A8C, ramp(-0.4, 0.9, q.y)))) }; for a in [40.0f32, 165.0, 285.0] { lay(mut l, frond(0.55, 0.25), scaled(yaw(a, v(0.0, 0.200, 0.0)), v(0.090, 0.090, 0.090)), |q, n| leafy(q, n, 0x2E7434, 0x8CC854)) }
+    m.wear("root", "fruit", move b); m.wear("root", "leaf", move l); m
+}
+priv fn turned_up(g: bloodshot.Mesh3D) -> bloodshot.Mesh3D { let s = 0.0f32; for i in 0..g.positions.len() { s += g.normals[i].y * (g.positions[i].y - 0.160) }; let o = mesh(); put(mut o, g, at(0.0, 0.0, 0.0)); if s < 0.0 { bloodshot.mesh_flip_winding(mut o) }; o }
+priv fn envelope(mut o: Coat, x: bloodshot.Transform3D, hw: f32, hh: f32, lo: u32, hi: u32) { let g = mesh(); put(mut g, bloodshot.Mesh3D.extrude_polygon([pt(-hw + 0.009, -hh), pt(hw - 0.009, -hh), pt(hw, -hh + 0.009), pt(hw, hh - 0.009), pt(hw - 0.009, hh), pt(-hw + 0.009, hh), pt(-hw, hh - 0.009), pt(-hw, -hh + 0.009)], [], bloodshot.ExtrudeOptions { depth: 0.026, bevel: 0.006, bevel_segments: 1u32, centered: true }), turn(v(1.0, 0.0, 0.0), -90.0, v(0.0, 0.0, 0.0))); let f = bend(dice(g, 0.27), 45.0, |q| v(q.x, q.y + 0.010 * (q.x / hw) * (q.z / hh), q.z)); lay(mut o, f, x, |q, n| full(mix(mix(lo, hi, 0.5 + 0.5 * fuzz(q, 11.0)), 0x8A6A48, 0.40 * ramp(0.3, -0.2, n.y)))) }
+priv fn flap(mut o: Coat, ex: bloodshot.Transform3D, pts: [bloodshot.Point2], z: f32, lo: u32, hi: u32) { let g = mesh(); put(mut g, stamp(soft(pts, 0.020).view_of(), -0.0050, 0.0085, 0.0024), turn(v(1.0, 0.0, 0.0), -90.0, v(0.0, z, 0.0))); let f = bend(g, 40.0, |q| v(q.x, q.y + 0.010 * (q.x / 0.262) * (q.z / 0.168), q.z)); lay(mut o, f, ex, |q, n| full(mix(mix(lo, hi, ramp(-0.17, 0.10, q.z) + 0.2 * fuzz(q, 13.0)), 0xB08A5C, 0.5 * ramp(0.95, 0.4, n.y)))) }
+/// A love letter: an envelope with a wax seal on a small pile of post, tied with string.
+pub fn letter() -> Model {
+    let m = Model { name: "letter" }; let c = coat()
+    envelope(mut c, yaw(16.0, v(-0.008, 0.013, -0.010)), 0.270, 0.178, 0xE8C6A0, 0xD8AC80)
+    // the page inside, sticking out, with a drawing on it
+    let pg = sheet(6u64, 5u64, true, 60.0, |u, w| { let x = -0.205 + 0.410 * u; let z = 0.150 - 0.330 * w; v(x, 0.0400 + 0.055 * ramp(0.05, -0.18, z) * (1.0 - 0.4 * abs_(x) / 0.2) + 0.010 * sn(x * 14.0) * ramp(0.02, -0.18, z), z - 0.055) })
+    lay(mut c, pg, yaw(-5.0, v(0.0, 0.0, 0.0)), |q, n| full(mix(0xFFFBF0, 0xEADFC8, 0.4 + 0.5 * fuzz(q, 9.0))))
+    // the envelope in front, flap up
+    let ex = turn(v(0.0, 1.0, 0.0), -6.0, v(0.0, 0.043, 0.030)); envelope(mut c, ex, 0.262, 0.168, 0xFFF1D6, 0xF4DDB4)
+    // folds: three flaps raised off the paper
+    flap(mut c, ex, [pt(-0.256, -0.162), pt(0.256, -0.162), pt(0.0, 0.026)], 0.0145, 0xFFF4DE, 0xF6E0BA)
+    flap(mut c, ex, [pt(-0.256, 0.162), pt(0.0, -0.048), pt(0.256, 0.162)], 0.0190, 0xFFF9EA, 0xF8E6C4)
+    m.wear("root", "paper", move c)
+    // wax
+    let s = coat(); let sx = ex.compose(at(0.0, 0.0215, 0.030)); lay(mut s, arc_lathe([p(0.052, 0.0), p(0.056, 0.006), p(0.050, 0.014), p(0.038, 0.015), p(0.034, 0.009), p(0.0, 0.009)], 20u64, 0.0, TAU_, 45.0, |a, r, y| (r * (1.0 + (if r > 0.04 { 0.07 * sn(a * 3.0 + 0.4) + 0.05 * sn(a * 5.0) } else { 0.0 })), y)), sx, |q, n| full(mix(0x8E1420, 0xE0303A, ramp(0.0, 0.014, q.y) + 0.2 * fuzz(q, 40.0))))
+    let vol = mesh(); put(mut vol, stamp([pt(-0.028, -0.022), pt(0.028, -0.022), pt(0.010, 0.010), pt(0.0, 0.004), pt(-0.010, 0.010)], 0.0, 0.0075, 0.0020), turn(v(1.0, 0.0, 0.0), -90.0, v(0.0, 0.008, 0.0))); put(mut vol, stamp(disc_pts(0.0, 0.021, 0.008, 0.0065, 7u64).view_of(), 0.0, 0.0065, 0.0015), turn(v(1.0, 0.0, 0.0), -90.0, v(0.0, 0.008, 0.0))); lay(mut s, vol, sx, |q, n| full(0xFF8A7A)); m.wear("root", "fruit", move s)
+    // a sprig tucked in
+    let pc = coat(); let cc = coat(); let lc = coat(); let bx = ex.compose(at(0.175, 0.030, -0.070)); for i in 0..4 { lay(mut lc, frond(0.42, 0.30), scaled(bx.compose(yaw(20.0 + 88.0 * i.to_f32(), v(0.0, -0.004, 0.0))), v(0.088, 0.088, 0.088)), |q, n| leafy(q, n, 0x2E7038, 0x8CC45C)) }; bloom(mut pc, mut cc, bx.compose(turn(v(1.0, 0.0, 0.3), 14.0, v(0.0, 0.004, 0.0))), 0.062, 0xFF7FA0, 0xFFE6A8, 0xFFC02A); m.wear("root", "leaf", move lc); m.wear("root", "petal", move pc); m.wear("root", "fruit", move cc); m
+}
+priv fn round_(a: f32, r: f32, y: f32) -> bloodshot.V3 { v(sn(a) * r, y, cs(a) * r) }
+priv fn canopy(s: f32, y: f32, k8: u64) -> bloodshot.Mesh3D { let o = mesh(); for i in 0..k8 { let a0 = i.to_f32() * TAU_ / k8.to_f32(); let a1 = (i + 1).to_f32() * TAU_ / k8.to_f32(); let am = (a0 + a1) * 0.5; let t = v(0.0, 0.012 + y, 0.0); let m0 = round_(a0, 0.092, -0.030 + y); let m1 = round_(a1, 0.092, -0.030 + y); let r0 = round_(a0, 0.172, -0.078 + y); let r1 = round_(a1, 0.172, -0.078 + y); let rm = round_(am, 0.158, -0.082 + y); let mm = round_(am, 0.088, -0.039 + y); for (x, y2, z) in [(t, m0, mm), (t, mm, m1), (m0, r0, rm), (m0, rm, mm), (mm, rm, m1), (m1, rm, r1)] { if s > 0.0 { flat3(mut o, x, y2, z) } else { flat3(mut o, x, z, y2) } } }; o }
+/// A cold drink in a coconut, with everything.
+pub fn coconut_drink() -> Model {
+    let m = Model { name: "coconut_drink" }; let c = coat()
+    lay(mut c, arc_lathe([p(0.0, 0.018), p(0.090, 0.022), p(0.158, 0.070), p(0.194, 0.140), p(0.198, 0.200), p(0.180, 0.268), p(0.166, 0.296), p(0.158, 0.298)], 26u64, 0.0, TAU_, 50.0, |a, r, y| (r * (1.0 + 0.012 * sn(a * 13.0) + 0.018 * cs(a * 3.0)), y + (if y > 0.25 { 0.007 * sn(a * 4.0) } else { 0.0 }))), ix(), |q, n| { let s = sn(ang(q) * 13.0 + 2.0 * sn(q.y * 22.0)); full(mix(mix(0x4A2814, 0x9A6236, 0.5 + 0.45 * s + 0.25 * fuzz(q, 24.0)), 0xC89458, 0.4 * ramp(0.20, 0.29, q.y))) }); m.wear("root", "bark", move c)
+    let f = coat(); lay(mut f, arc_lathe([p(0.166, 0.293), p(0.160, 0.306), p(0.142, 0.306), p(0.132, 0.290), p(0.126, 0.262)], 26u64, 0.0, TAU_, 50.0, |a, r, y| (r * (1.0 + 0.018 * cs(a * 3.0)), y + 0.007 * sn(a * 4.0))), ix(), |q, n| full(mix(0xFFFDF4, 0xEFE2C8, ramp(0.30, 0.26, q.y)))); lay(mut f, lathe([p(0.134, 0.274), p(0.0, 0.274)], 18u32), ix(), |q, n| full(mix(0xFFB65A, 0xFFE2A0, 0.5 + 0.5 * fuzz(q, 18.0)))); m.wear("root", "fruit", move f)
+    let b = coat(); lay(mut b, bloodshot.mesh_torus(0.112, 0.024, 20u64, 6u64), at(0.0, 0.024, 0.0), |q, n| full(mix(0xA87436, 0xE8C27A, 0.5 + 0.5 * sn(std.f32.atan2(q.x, q.z) * 20.0 + q.y * 120.0)))); m.wear("root", "rope", move b)
+    // the paper umbrella
+    let top = v(0.100, 0.520, 0.020); let foot = v(0.030, 0.272, 0.030); let d = top.sub(foot).unit(); let ux = bloodshot.Transform3D.align_y(top, d); let u_ = coat(); let k8 = 10u64
+    lay(mut u_, canopy(1.0, 0.0, k8), ux, |q, n| { let i = (fract_(ang(q.add(n.mul(-0.004))) / TAU_ + 1.0) * k8.to_f32()).to_u64(); let r = flat_r(q); let base = if i % 2 == 0 { 0xF0476Au32 } else { 0xFFF0D8u32 }; full(mix(if r > 0.150 { mix(base, 0xFFC23A, 0.75) } else { base }, 0x8A1E3A, 0.35 * ramp(0.05, 0.0, r))) })
+    lay(mut u_, canopy(-1.0, -0.0007, k8), ux, |q, n| full(mix(0xC83A54, 0xE8A890, 0.5 + 0.5 * sn(ang(q) * 10.0)))); m.wear("root", "paper", move u_)
+    let st = coat(); lay(mut st, noodle([foot, top.add(d.mul(0.034))], [0.0055, 0.0050], 6u64, 1u64), ix(), |q, n| full(mix(0xC89A5A, 0xF0D29A, 0.5 + 0.5 * fuzz(q, 40.0)))); lay(mut st, orb(7u32, 4u64), scaled(ux.compose(at(0.0, 0.026, 0.0)), v(0.012, 0.014, 0.012)), |q, n| full(0xE8A83A)); m.wear("root", "wood", move st)
+    // a bendy straw and a wedge of pineapple
+    let sw = coat(); lay(mut sw, noodle([v(-0.040, 0.268, 0.020), v(-0.076, 0.400, 0.010), v(-0.088, 0.448, 0.008), v(-0.112, 0.476, 0.010), v(-0.170, 0.498, 0.016)], [0.0125, 0.0125, 0.0125, 0.0125, 0.0125], 8u64, 3u64), ix(), |q, n| full(if sn(q.y * 105.0 - q.x * 60.0) > 0.0 { 0xF6FBF4 } else { 0x2FB0A8 })); m.wear("root", "paper", move sw)
+    let pw = coat(); let sl = bloodshot.Mesh3D.extrude_polygon([pt(0.0, -0.060), pt(0.050, 0.022), pt(0.028, 0.040), pt(0.0, 0.047), pt(-0.028, 0.040), pt(-0.050, 0.022)], [], bloodshot.ExtrudeOptions { depth: 0.026, bevel: 0.006, bevel_segments: 1u32, centered: true }); lay(mut pw, sl, turn(v(0.0, 1.0, 0.0), 62.0, v(-0.132, 0.330, 0.074)).compose(turn(v(0.0, 0.0, 1.0), 22.0, v(0.0, 0.0, 0.0))), |q, n| full(mix(mix(0xFFE25A, 0xFFC02A, 0.5 + 0.5 * fuzz(q, 40.0)), 0xFFF0A0, ramp(0.0, -0.05, q.y)))); let rd = bloodshot.Mesh3D.extrude_polygon([pt(0.047, 0.018), pt(0.060, 0.026), pt(0.034, 0.050), pt(0.0, 0.059), pt(-0.034, 0.050), pt(-0.060, 0.026), pt(-0.047, 0.018), pt(-0.026, 0.037), pt(0.0, 0.043), pt(0.026, 0.037)], [], bloodshot.ExtrudeOptions { depth: 0.032, bevel: 0.004, bevel_segments: 1u32, centered: true }); lay(mut pw, rd, turn(v(0.0, 1.0, 0.0), 62.0, v(-0.132, 0.330, 0.074)).compose(turn(v(0.0, 0.0, 1.0), 22.0, v(0.0, 0.0, 0.0))), |q, n| full(mix(0x6E7A24, 0xC08A30, 0.5 + 0.5 * sn(q.x * 180.0)))); m.wear("root", "fruit", move pw)
+    let pc = coat(); let cc = coat(); let lc = coat(); let bx = turn(v(1.0, 0.0, -0.45), 48.0, v(0.060, 0.306, 0.142)); for i in 0..2 { lay(mut lc, frond(0.5, 0.35), scaled(bx.compose(yaw(-60.0 + 130.0 * i.to_f32(), v(0.0, -0.006, 0.0))), v(0.115, 0.115, 0.115)), |q, n| leafy(q, n, 0x2C6E34, 0x8AC656)) }; bloom(mut pc, mut cc, bx, 0.078, 0xFFF4E6, 0xFFC63A, 0xF2A21E); m.wear("root", "leaf", move lc); m.wear("root", "petal", move pc); m.wear("root", "fruit", move cc); m
+}
+priv fn twine(q: bloodshot.V3) -> u32 { full(mix(0xC79A54, 0xF6E0AC, 0.5 + 0.5 * sn(ang(q) * 60.0 + q.y * 260.0))) }
+/// A festival drum: painted staves, a tight skin, rope lacing and two sticks.
+pub fn festival_drum() -> Model {
+    let m = Model { name: "festival_drum" }; let c = coat(); let n = 24u64
+    lay(mut c, arc_lathe([p(0.0, 0.040), p(0.158, 0.040), p(0.170, 0.036), p(0.176, 0.050), p(0.204, 0.110), p(0.2175, 0.186), p(0.2185, 0.192), p(0.2185, 0.246), p(0.2175, 0.252), p(0.206, 0.330), p(0.186, 0.384)], n, 0.0, TAU_, 30.0, |a, r, y| (r * (if (a / TAU_ * n.to_f32() + 0.5).to_u64() % 2 == 0 { 0.985 } else { 1.0 }), y)), ix(), |q, k| { let a = ang(q); let y = q.y; let base = mix(0xA8231E, 0xDE4630, ramp(0.05, 0.34, y) + 0.2 * fuzz(q, 12.0)); let st = 0.5 + 0.5 * cs(a * 12.0); if y > 0.191 && y < 0.247 { return full(mix(0xF6B93A, 0xFFF0CC, st)) }; if y < 0.055 || y > 0.375 { full(0x4A2416) } else { full(mix(base, 0x6E1414, 0.35 * st)) } })
+    // three feet
+    for i in 0..3 { let a = 0.52 + i.to_f32() * TAU_ / 3.0; let g = mesh(); bar(mut g, v(-0.034, 0.0, 0.120), v(0.034, 0.062, 0.196), 0.010); lay(mut c, g, yaw(a * 57.29578, v(0.0, 0.0, 0.0)), |q, k| full(mix(0x3A1E12, 0x7A4626, ramp(0.0, 0.07, q.y)))) }
+    m.wear("root", "paint", move c)
+    // the skin, pulled over the rim
+    let h = coat(); lay(mut h, arc_lathe([p(0.199, 0.352), p(0.206, 0.360), p(0.204, 0.392), p(0.194, 0.404), p(0.176, 0.406), p(0.080, 0.402), p(0.0, 0.401)], 26u64, 0.0, TAU_, 40.0, |a, r, y| (r, y + (if y < 0.355 { 0.006 * sn(a * 13.0) } else { 0.0 }))), ix(), |q, k| { let r = flat_r(q); full(mix(mix(0xF6E2BC, 0xDCB67C, ramp(0.10, 0.20, r) + 0.25 * fuzz(q, 13.0)), 0xB4834A, 0.75 * ramp(0.082, 0.070, r) + 0.4 * ramp(0.398, 0.36, q.y))) }); m.wear("root", "hide", move h)
+    // rope: a ring at the rim, a ring at the foot, and the zigzag between
+    let rp = coat()
+    lay(mut rp, bloodshot.mesh_torus(0.204, 0.0115, 24u64, 5u64), at(0.0, 0.350, 0.0), |q, k| twine(q)); lay(mut rp, bloodshot.mesh_torus(0.196, 0.0115, 24u64, 5u64), at(0.0, 0.088, 0.0), |q, k| twine(q))
+    for i in 0..11 { let a = i.to_f32() * TAU_ / 11.0; let st = TAU_ / 11.0; lay(mut rp, noodle([round_(a, 0.208, 0.348), round_(a + st * 0.25, 0.226, 0.224), round_(a + st * 0.5, 0.203, 0.090), round_(a + st * 0.75, 0.226, 0.224), round_(a + st, 0.208, 0.348)], [0.0075, 0.0075, 0.0075, 0.0075, 0.0075], 4u64, 1u64), ix(), |q, k| full(mix(0xD8AE66, 0xFBE8BC, ramp(0.10, 0.34, q.y)))) }
+    m.wear("root", "rope", move rp)
+    // tassels of ribbon, and the sticks across the top
+    let s = coat(); for (y0, a, x0) in [(0.4165f32, 38.0f32, 0.0f32), (0.4410, -32.0, 6.4)] { let x = turn(v(0.0, 1.0, 0.0), a, v(0.0, y0, 0.010)).compose(turn(v(0.0, 0.0, 1.0), x0, v(0.0, 0.0, 0.0))); lay(mut s, noodle([v(-0.230, 0.004, 0.0), v(-0.10, 0.0, 0.0), v(0.150, -0.002, 0.0), v(0.185, -0.002, 0.0)], [0.0105, 0.0120, 0.0110, 0.0100], 7u64, 1u64), x, |q, k| full(mix(0xB47A3E, 0xE8BE7E, 0.5 + 0.5 * sn(q.x * 30.0 + q.z * 200.0)))); lay(mut s, orb(9u32, 6u64), scaled(x.compose(at(0.200, -0.001, 0.0)), v(0.030, 0.022, 0.022)), |q, k| full(mix(0xF2E2C4, 0xD8362C, ramp(0.1, -0.5, q.x)))) }; m.wear("root", "wood", move s); m
+}
+
+pub fn gifts_all() -> Vec<Model> { [fruit_bowl(), garland(), fish_plate(), pearl(), shell_gift(), hat(), mug(), cake(), candle(), painting(), trophy(), blanket(), pie(), letter(), coconut_drink(), festival_drum()] }

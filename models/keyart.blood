@@ -1,0 +1,234 @@
+/// The key art and the icon, path traced from our own models. One small island at dawn: black rock, one stream of lava, a green side, a gull.
+///   NLS_ART=key | icon   NLS_MODELS=<folder with the .bsm files>   ./target/nlskeyart --size 1920x1080 --scale 1 --stills out --at f0
+namespace bloodshot.nls
+
+priv const RAD: f32 = 0.017453292
+priv const NOISE: bloodshot.Noise = bloodshot.Noise { seed: 11u32 }
+priv fn nz(x: f32, y: f32, oct: u32) -> f32 { NOISE.fbm2(x, y, oct) }
+priv fn mixf(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn hex(c: u32) -> bloodshot.V3 { bloodshot.V3.srgb(((c >> 16u32) & 255u32).to_u8(), ((c >> 8u32) & 255u32).to_u8(), (c & 255u32).to_u8()) }
+
+// ------------------------------------------------------------------ the island
+@derive(Copy)
+priv struct Isle { icon: bool, high: f32, wide: f32, vent: f32, stream: f32, lane: f32 }
+priv fn isle(icon: bool) -> Isle { if icon { Isle { icon, high: 13.6, wide: 11.6, vent: 2.3, stream: -8.0, lane: 1.45 } } else { Isle { icon, high: 13.2, wide: 12.6, vent: 1.75, stream: -24.0, lane: 0.92 } } }
+/// Where the lava runs: 0 in the vent, 1 out in the sea.
+priv fn Isle.path(s: Isle, t: f32) -> bloodshot.V3 {
+    let r = mixf(0.0, s.wide + 1.5, t); let a = (s.stream + (if s.icon { 7.0 } else { 15.0 }) * sn(t * 7.2 + 0.4) * ramp(0.05, 0.35, t) * (1.15 - 0.6 * t)) * RAD
+    v(sn(a) * r, 0.0, cs(a) * r)
+}
+priv fn Isle.lane_at(s: Isle, t: f32) -> f32 { s.lane * (0.62 + 0.25 * ramp(0.2, 0.7, t) + 0.95 * ramp(0.74, 0.97, t) + 0.10 * sn(t * 31.0) + 0.06 * sn(t * 57.0 + 1.0)) }
+/// How near to the stream (in lanes) and how far along it.
+priv fn Isle.near(s: Isle, x: f32, z: f32) -> (f32, f32) {
+    let best = 1.0e9f32; let bt = 0.0f32; let a = s.path(0.0)
+    for i in 1..41 { let b = s.path(i.to_f32() / 40.0); let ex = b.x - a.x; let ez = b.z - a.z; let k = mx(0.0, mn(1.0, ((x - a.x) * ex + (z - a.z) * ez) / mx(0.00001, ex * ex + ez * ez))); let dx = x - a.x - ex * k; let dz = z - a.z - ez * k; let d = dx * dx + dz * dz; if d < best { best = d; bt = (i.to_f32() - 1.0 + k) / 40.0 }; a = b }
+    (std.f32.sqrt(best) / s.lane_at(bt), bt)
+}
+/// 1 on the green side, 0 on the young side.
+priv fn green_side(s: Isle, x: f32, z: f32) -> f32 { let a = std.f32.atan2(x, z) / RAD; let c = if s.icon { 62.0 } else { 66.0 }; let w = if s.icon { 40.0 } else { 58.0 }; let d = std.f32.abs(a - c); ramp(w + 12.0, w - 14.0, d + 14.0 * nz(x * 0.35 + 5.0, z * 0.35, 3u32)) }
+priv fn Isle.bare(s: Isle, x: f32, z: f32) -> f32 {
+    let r = std.f32.sqrt(x * x + z * z); let a = std.f32.atan2(x, z); let g = green_side(s, x, z)
+    let shore = s.wide + 0.9 * nz(sn(a) * 1.7 + 3.0, cs(a) * 1.7, 3u32) + 1.3 * g
+    let cone = s.high * std.f32.pow(mx(0.0, 1.0 - r / (s.wide * 0.97)), 1.5)
+    let k = 1.0 - r / shore
+    let shelf = mixf(1.05 * ramp(-0.01, 0.10, k), 0.95 * ramp(0.0, 0.26, k), g) - 0.30 * ramp(0.03, -0.03, k) - 2.6 * ramp(0.0, -0.42, k)
+    // lobes of old lava, running downhill
+    let c = NOISE.worley2(a * 3.4 + 0.5 * nz(x * 0.3, z * 0.3, 2u32), r * 0.42 + 0.6 * nz(x * 0.4 + 9.0, z * 0.4, 2u32)); let e = mx(0.0, mn(1.0, c.f2_minus_f1.value * 2.2)); let lobe = std.f32.sqrt(e)
+    let c2 = NOISE.worley2(a * 8.0 + 3.0, r * 0.9 + 0.5 * nz(x, z, 2u32)); let lobe2 = std.f32.sqrt(mx(0.0, mn(1.0, c2.f2_minus_f1.value * 2.2)))
+    let rough = (0.62 * lobe + 0.20 * lobe2 - 0.40 + 0.30 * nz(x * 0.8, z * 0.8, 4u32)) * ramp(-0.12, 0.10, k) * (1.0 - 0.72 * g * ramp(3.2, 1.6, cone))
+    cone + shelf + rough
+}
+priv fn Isle.rim(s: Isle) -> f32 { s.high * std.f32.pow(1.0 - s.vent / (s.wide * 0.97), 1.5) + 1.0 }
+pub fn Isle.height(s: Isle, x: f32, z: f32) -> f32 {
+    let r = std.f32.sqrt(x * x + z * z); let h = s.bare(x, z)
+    // the vent
+    let top = s.rim() + 0.30 * nz(x * 1.1 + 2.0, z * 1.1, 3u32); h = mn(h, mixf(top, h, ramp(s.vent * 0.9, s.vent * 1.5, r))); h -= 2.3 * ramp(s.vent * 1.02, s.vent * 0.55, r)
+    let (d, t) = s.near(x, z); let on = ramp(0.0, 0.10, t)
+    h -= on * 0.42 * ramp(1.15, 0.80, d) * ramp(1.0, 0.86, t); h += on * 0.34 * ramp(0.95, 1.25, d) * ramp(1.9, 1.35, d) * ramp(0.98, 0.84, t)
+    h -= 1.35 * ramp(1.7, 0.7, d) * ramp(s.vent * 1.35, s.vent * 0.8, r) * ramp(0.0, 0.5, r)
+    h
+}
+priv fn mesh_grid(n: u64, f: (u64, u64) -> bloodshot.V3) -> bloodshot.Mesh3D { net(n, n, f) }
+priv fn net(nu: u64, nv: u64, f: (u64, u64) -> bloodshot.V3) -> bloodshot.Mesh3D {
+    let m = mesh(); let up = v(0.0, 1.0, 0.0)
+    for j in 0..(nv + 1) { for i in 0..(nu + 1) { m.positions.push(f(i, j)); m.normals.push(v(0.0, 0.0, 0.0)); m.uvs.push(bloodshot.UV3D { u: i.to_f32() / nu.to_f32(), v: j.to_f32() / nv.to_f32() }) } }
+    for j in 0..nv { for i in 0..nu {
+        let a = j * (nu + 1) + i; let b = a + 1; let c = a + nu + 1; let d = c + 1
+        for (p0, p1, p2) in [(a, c, b), (b, c, d)] {
+            let q = m.positions[p1].sub(m.positions[p0]).cross(m.positions[p2].sub(m.positions[p0]))
+            for k in [p0, p1, p2] { m.normals[k] = m.normals[k].add(q); m.indices.push(k.to_u32()) }
+        }
+    } }
+    for i in 0..m.normals.len() { let q = m.normals[i]; m.normals[i] = if q.length() > 0.0000001 { q.unit() } else { up } }
+    m
+}
+priv fn land_paint(s: Isle, q: bloodshot.V3, n: bloodshot.V3) -> bloodshot.Paint3D {
+    let f = nz(q.x * 1.3, q.z * 1.3, 4u32); let f2 = nz(q.x * 0.45 + 7.0, q.z * 0.45, 3u32)
+    let c = hex(0x24232A).lerp(hex(0x3A3540), mx(0.0, mn(1.0, 0.45 + f))); let ro = 0.08 * f
+    let r = std.f32.sqrt(q.x * q.x + q.z * q.z); let (d, _t) = s.near(q.x, q.z)
+    c = c.lerp(hex(0x5A3A32), 0.55 * ramp(0.35, -0.2, std.f32.abs(r - s.vent * 1.15) - 0.6 + 0.5 * f))
+    let g = green_side(s, q.x, q.z)
+    let grass = g * ramp(6.2, 3.6, q.y + 2.6 * f2 + 0.8 * f) * ramp(0.42, 0.72, n.y + 0.22 * f) * ramp(1.7, 2.6, d)
+    let gr = hex(0x3F7F2C).lerp(hex(0x9CC644), mx(0.0, mn(1.0, 0.5 + 1.1 * f2 + 0.5 * f)))
+    c = c.lerp(gr, grass); ro += 0.55 * grass
+    let sand = ramp(0.62, 0.36, q.y + 0.12 * f) * ramp(0.5, 0.8, n.y)
+    let wet = ramp(0.22, 0.02, q.y)
+    let sc = hex(0xF2DDAE).lerp(hex(0xC79F6C), wet * 0.8); c = c.lerp(sc, sand * g); ro += (0.55 - 0.35 * wet) * sand * g * (1.0 - grass)
+    bloodshot.Paint3D { tint: c, source: q, roughness_delta: mn(0.7, ro) }
+}
+priv fn sea_paint(s: Isle, q: bloodshot.V3) -> bloodshot.Paint3D {
+    let r = std.f32.sqrt(q.x * q.x + q.z * q.z); let dep = -s.height(q.x, q.z); let f = nz(q.x * 0.9, q.z * 0.9, 4u32); let f2 = nz(q.x * 0.11 + 4.0, q.z * 0.11, 4u32)
+    if r > s.wide * 1.45 { dep = mx(dep, 2.8) }
+    let far = ramp(s.wide * 1.25, s.wide * 3.4, r + 9.0 * f2)
+    let c = hex(0xA8F0DC).lerp(hex(0x35D0C6), ramp(0.10, 1.10, dep + 0.5 * f2)).lerp(hex(0x12A3B4), ramp(1.2, 2.9, dep + 0.9 * f2)).lerp(hex(if s.icon { 0x0D8CA6u32 } else { 0x0B6A92 }), far)
+    let foam = ramp(0.30, 0.10, dep + 0.34 * f) + 0.75 * ramp(0.10, 0.03, std.f32.abs(dep - 0.62 - 0.35 * f2 - 0.12 * f)) * ramp(-0.05, 0.12, nz(q.x * 0.5 + 20.0, q.z * 0.5, 2u32)); foam = mx(0.0, mn(1.0, foam)) * ramp(s.wide * 1.4, s.wide * 1.2, r)
+    bloodshot.Paint3D { tint: c.lerp(v(0.93, 0.96, 0.95), foam), source: q, roughness_delta: 0.5 * foam }
+}
+priv fn wave(x: f32, z: f32, r: f32) -> f32 { let k = 1.0 / (1.0 + r * 0.012); (0.055 * sn(x * 1.1 + z * 0.7 + 2.0 * nz(x * 0.2, z * 0.2, 2u32)) + 0.040 * sn(z * 1.9 - x * 0.8 + 3.0 * nz(x * 0.33 + 5.0, z * 0.33, 2u32)) + 0.055 * nz(x * 0.8, z * 0.8, 3u32)) * k }
+
+// ------------------------------------------------------------------ lava: how hot it is, painted once
+priv fn heat(h: f32) -> bloodshot.V3 {
+    let k = [v(0.030, 0.004, 0.002), v(0.22, 0.014, 0.004), v(0.80, 0.070, 0.008), v(1.0, 0.24, 0.018), v(1.0, 0.58, 0.10), v(1.0, 0.84, 0.36)]
+    let x = mx(0.0, mn(0.9999, h)) * 5.0; let i = x.to_u64(); k[i].lerp(k[i + 1], x - i.to_f32())
+}
+priv fn enc(x: f32) -> u8 { let y = if x < 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 0.41666) - 0.055 }; (mx(0.0, mn(1.0, y)) * 255.0).to_u32().to_u8() }
+priv fn lava_picture(s: Isle) -> Vec<u8> {
+    let o: Vec<u8> = Vec.with_capacity(256u64 * 2048u64 * 4u64)
+    for j in 0..2048u64 { let t = 1.0 - (j.to_f32() + 0.5) / 2048.0; let run = t * (s.wide + 1.5) / s.lane; for i in 0..256u64 {
+        let u = ((i.to_f32() + 0.5) / 256.0 - 0.5) * 2.0; let w = u + 0.22 * nz(u * 1.4 + 3.0, run * 1.1, 3u32)
+        let streak = nz(w * 3.2, run * 0.55, 4u32); let c = NOISE.worley2(w * 1.7 + 0.3 * streak, run * 1.0 + 0.4 * w * w); let crack = c.f2_minus_f1.value
+        let old = ramp(0.12, 0.95, t); let crust = ramp(0.10, 0.30, crack + 0.22 * streak) * old * 0.62
+        let h = 1.04 - 0.62 * std.f32.pow(std.f32.abs(w), 2.6) + 0.32 * streak - crust - 0.10 * old; h = h - 0.9 * ramp(0.80, 1.0, std.f32.abs(u)); let q = heat(h)
+        o.push(enc(q.x)); o.push(enc(q.y)); o.push(enc(q.z)); o.push(255u8)
+    } }
+    o
+}
+priv fn lava_mesh(s: Isle) -> bloodshot.Mesh3D {
+    net(24u64, 420u64, |i, j| {
+        let t = mixf(0.02, 1.0, j.to_f32() / 420.0); let u = (i.to_f32() / 24.0 - 0.5) * 2.0; let a = s.path(t - 0.004); let b = s.path(t + 0.004); let d = b.sub(a).unit(); let side = v(d.z, 0.0, -d.x); let c = s.path(t)
+        let w = s.lane_at(t) * 1.12; let toe = ramp(0.90, 1.0, t); let k = w * std.f32.sqrt(mx(0.02, 1.0 - toe * toe)); let q = c.add(side.mul(u * k))
+        let bed = mx(s.height(c.x, c.z), -0.05) ; let y = bed + 0.05 + 0.26 * (1.0 - u * u) + 0.07 * nz(u * 1.6, t * 22.0, 3u32) - 0.55 * ramp(0.93, 1.0, t) * mx(0.0, bed) - 0.30 * ramp(0.97, 1.0, t)
+        v(q.x, y, q.z)
+    })
+}
+/// The pool in the throat.
+priv fn pool_mesh(s: Isle) -> bloodshot.Mesh3D { let y = s.rim() - 1.12; let m = net(40u64, 40u64, |i, j| { let x = (i.to_f32() / 40.0 - 0.5) * 2.0; let z = (j.to_f32() / 40.0 - 0.5) * 2.0; v(x * s.vent * 1.15, y + 0.10 * nz(x * 3.0, z * 3.0, 2u32), z * s.vent * 1.15) }); for i in 0..m.uvs.len() { m.uvs[i] = bloodshot.UV3D { u: 0.2 + 0.6 * m.uvs[i].u, v: 0.02 + 0.10 * m.uvs[i].v } }; m }
+
+// ------------------------------------------------------------------ steam: cotton wool
+priv struct Puff { at: Vec<bloodshot.V3>, r: Vec<f32> }
+impl bloodshot.SdfField for Puff {
+    fn dist(f: Puff, q: bloodshot.V3) -> f32 { let d = 99.0f32; for i in 0..f.at.len() { d = un(d, q.sub(f.at[i]).length() - f.r[i], 0.22) }; d }
+}
+priv fn puff(from: bloodshot.V3, go: bloodshot.V3, r0: f32, r1: f32, n: u64, seed: u64, step: f32) -> bloodshot.Mesh3D {
+    let f = Puff { at: [], r: [] }; let lo = from; let hi = from
+    for i in 0..n { let t = i.to_f32() / (n - 1).to_f32(); let r = mixf(r0, r1, std.f32.sin(mn(1.0, t * 1.15) * 1.5708)) * (0.62 + 0.5 * rnd(seed + i * 5)) * (1.0 - 0.45 * ramp(0.75, 1.0, t)); let j = mixf(r0, r1, t) * 1.05
+        let c = from.add(v(go.x * t * t, go.y * t, go.z * t)).add(v((rnd(seed + i * 5 + 1) - 0.5) * 2.0 * j, (rnd(seed + i * 5 + 2) - 0.5) * 1.1 * j, (rnd(seed + i * 5 + 3) - 0.5) * 1.7 * j)); f.at.push(c); f.r.push(r)
+        lo = v(mn(lo.x, c.x - r), mn(lo.y, c.y - r), mn(lo.z, c.z - r)); hi = v(mx(hi.x, c.x + r), mx(hi.y, c.y + r), mx(hi.z, c.z + r)) }
+    let e = v(0.4, 0.4, 0.4); carve(f, lo.sub(e), hi.add(e), step, 90000u64)
+}
+
+// ------------------------------------------------------------------ our own models, as the game has them
+@derive(Copy)
+priv struct Look { name: str, base: u32, rough: f32, thin: f32 }
+priv fn looks() -> [Look; 14] { [Look { name: "bark", base: 0x7A5C42, rough: 0.8, thin: 0.0 }, Look { name: "wood", base: 0xA97B4E, rough: 0.6, thin: 0.0 }, Look { name: "paint", base: 0xE8E0D0, rough: 0.45, thin: 0.0 }, Look { name: "thatch", base: 0xC9A765, rough: 0.85, thin: 0.0 }, Look { name: "leaf", base: 0x4F8A3A, rough: 0.45, thin: 0.35 }, Look { name: "palm", base: 0x5E9A3C, rough: 0.38, thin: 0.35 }, Look { name: "grass", base: 0x7FAE48, rough: 0.55, thin: 0.35 }, Look { name: "moss", base: 0x5F7F35, rough: 0.9, thin: 0.0 }, Look { name: "rock", base: 0x2E2C33, rough: 0.30, thin: 0.0 }, Look { name: "basalt", base: 0x2A282E, rough: 0.28, thin: 0.0 }, Look { name: "petal", base: 0xF07A9A, rough: 0.5, thin: 0.3 }, Look { name: "feather", base: 0xF4F1EA, rough: 0.6, thin: 0.0 }, Look { name: "eye", base: 0x101014, rough: 0.05, thin: 0.0 }, Look { name: "cloth", base: 0xE0D8C8, rough: 0.8, thin: 0.2 }] }
+@derive(Copy)
+priv struct Piece { mesh: bloodshot.MeshId, look: u64 }
+priv struct Kit { name: str, pieces: Vec<Piece> }
+@derive(Copy)
+priv struct Put { mesh: bloodshot.MeshId, look: u64, x: bloodshot.Transform3D }
+priv fn word(b: Vec<u8>, i: u64) -> u32 { b[i].to_u32() | (b[i + 1].to_u32() << 8u32) | (b[i + 2].to_u32() << 16u32) | (b[i + 3].to_u32() << 24u32) }
+priv fn same(b: Vec<u8>, i: u64, n: u64, s: str) -> bool { if s.len() != n { return false }; let q = std.bytes.of_str(s); for k in 0..n { if b[i + k] != q[k] { return false } }; true }
+priv fn load(mut g: bloodshot.Geometry3D, dir: str, name: str, dark: f32) -> Kit needs { std.sys.Fs, std.sys.Stdio } fails { bloodshot.Error } {
+    let o = Kit { name: name.clone(), pieces: [] }; let path = "${dir}/${name}.bsm"
+    let b = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("no model $path"); return o } }
+    let i = 4 + word(b, 0).to_u64(); let parts = word(b, i).to_u64(); i += 4; let all = looks()
+    for k in 0..parts {
+        i += 4 + word(b, i).to_u64(); let n = word(b, i).to_u64(); i += 4; let look = 2u64; for l in 0..14u64 { if same(b, i, n, all[l].name) { look = l } }; i += n
+        let m = mesh(); let paint: Vec<bloodshot.Paint3D> = []; let count = word(b, i).to_u64(); i += 4; let base = hex(all[look].base)
+        for c in 0..count { let q: Vec<f32> = []; for w in 0..6u64 { q.push(std.f32.from_bits(word(b, i + w * 4))) }; let d = word(b, i + 24); i += 28
+            let p0 = v(q[0], q[1], q[2]); let nn = v(q[3], q[4], q[5]); m.positions.push(p0); m.normals.push(if nn.length() > 0.001 { nn.unit() } else { v(0.0, 1.0, 0.0) }); m.uvs.push(bloodshot.UV3D { u: 0.0, v: 0.0 }); paint.push(bloodshot.Paint3D { tint: base.lerp(hex(d & 0xFFFFFFu32), (d >> 24u32).to_f32() / 255.0).mul(dark), source: p0 }) }
+        let ic = word(b, i).to_u64(); i += 4; for c in 0..ic { m.indices.push(word(b, i)); i += 4 }
+        if ic > 0 { o.pieces.push(Piece { mesh: g.painted_mesh(move m, paint.view_of())?, look }) }
+    }
+    o
+}
+priv fn place(mut o: Vec<Put>, k: Kit, p0: bloodshot.V3, yaw: f32, size: f32) { let t = turn(v(0.0, 1.0, 0.0), yaw, p0); let x = bloodshot.Transform3D { x: t.x.mul(size), y: t.y.mul(size), z: t.z.mul(size), origin: p0 }; for q in k.pieces { o.push(Put { mesh: q.mesh, look: q.look, x }) } }
+
+pub struct Art {
+    priv s: Isle
+    priv land: bloodshot.MeshId, priv sea: bloodshot.MeshId, priv lava: bloodshot.MeshId, priv pool: bloodshot.MeshId, priv steam: bloodshot.MeshId, priv smoke: bloodshot.MeshId, priv card: bloodshot.MeshId, priv floor: bloodshot.MeshId
+    priv glow: bloodshot.Map3D
+    priv puts: Vec<Put>
+}
+priv fn spot_on(s: Isle, deg: f32, r: f32) -> bloodshot.V3 { let x = sn(deg * RAD) * r; let z = cs(deg * RAD) * r; v(x, s.height(x, z), z) }
+priv fn plant(s: Isle, mut g: bloodshot.Geometry3D, dir: str) -> Vec<Put> needs { std.sys.Fs, std.sys.Stdio } fails { bloodshot.Error } {
+    let o: Vec<Put> = []; let palm1 = load(mut g, dir, "palm1", 1.0)?; let palm2 = load(mut g, dir, "palm2", 1.0)?; let young = load(mut g, dir, "palm_young", 1.0)?
+    if s.icon {
+        for (a, r, k, y) in [(52.0f32, 9.9f32, 1.15f32, 20.0f32), (66.0, 9.0, 1.35, 140.0), (80.0, 10.3, 1.2, 250.0), (39.0, 10.8, 0.95, 80.0), (94.0, 9.6, 1.25, 10.0)] { place(mut o, if y > 100.0 { palm2 } else { palm1 }, spot_on(s, a, r), y, k) }
+        return o
+    }
+    let hut = load(mut g, dir, "hut1", 1.0)?; let gull = load(mut g, dir, "gull", 1.0)?; let rock1 = load(mut g, dir, "rock1", 0.8)?; let rock2 = load(mut g, dir, "rock2", 0.8)?; let rock3 = load(mut g, dir, "rock3", 0.8)?
+    let grass = load(mut g, dir, "grass1", 1.0)?; let fern = load(mut g, dir, "fern", 1.0)?; let shrub = load(mut g, dir, "shrub1", 1.0)?; let bloom = load(mut g, dir, "tree_bloom", 1.0)?; let flower = load(mut g, dir, "flowers1", 1.0)?; let canoe = load(mut g, dir, "canoe", 1.0)?
+    let hd = 47.0f32; let hp = spot_on(s, hd, 9.75); place(mut o, hut, v(hp.x, hp.y - 0.02, hp.z), hd - 14.0, 1.12)
+    // the ring of palms: two rows, a gap in front of the hut
+    for i in 0..34u64 { let a = 6.0 + 122.0 * (i.to_f32() + 0.7 * (rnd(i * 3 + 1) - 0.5)) / 33.0; let r = if i % 2 == 0 { 11.35 + 0.7 * rnd(i * 3 + 2) } else { 8.6 + 1.0 * rnd(i * 3 + 2) }; let off = std.f32.abs(a - hd); if (r > 10.0 && off < 13.0) || (r <= 10.0 && off < 11.0) { continue }
+        let q = spot_on(s, a, r); if q.y < 0.32 || q.y > 5.0 || green_side(s, q.x, q.z) < 0.5 { continue }; place(mut o, if i % 3 == 0 { palm2 } else if i % 7 == 1 { young } else { palm1 }, q, rnd(i * 3 + 3) * 360.0, 0.80 + 0.36 * rnd(i * 3 + 4)) }
+    for (a, r, k) in [(34.0f32, 8.4f32, 0.85f32), (60.0, 7.9, 0.9), (84.0, 8.6, 0.95), (22.0, 9.2, 0.7)] { let q = spot_on(s, a, r); place(mut o, bloom, q, a * 7.0, k) }
+    for i in 0..620u64 { let a = -5.0 + 140.0 * rnd(i * 7 + 501); let r = 6.0 + 6.4 * rnd(i * 7 + 502); let q = spot_on(s, a, r); if q.y < 0.60 || q.y > 5.2 || green_side(s, q.x, q.z) < 0.62 || q.sub(hp).length() < 1.5 { continue }; let k = rnd(i * 7 + 503); place(mut o, if k < 0.55 { grass } else if k < 0.72 { fern } else if k < 0.90 { shrub } else { flower }, q, rnd(i * 7 + 504) * 360.0, 0.7 + 0.6 * rnd(i * 7 + 505)) }
+    // black rocks along the young shore
+    for i in 0..40u64 { let a = -165.0 + 165.0 * rnd(i * 9 + 901); if std.f32.abs(a - s.stream) < 15.0 { continue }; let r = 11.8 + 2.4 * rnd(i * 9 + 902); let q = spot_on(s, a, r); place(mut o, if i % 3 == 0 { rock1 } else if i % 3 == 1 { rock2 } else { rock3 }, v(q.x, mx(-0.35, q.y - 0.15), q.z), rnd(i * 9 + 903) * 360.0, 0.45 + 0.75 * rnd(i * 9 + 904)) }
+    let cq = spot_on(s, 33.0, 13.0); place(mut o, canoe, v(cq.x, mx(0.05, cq.y), cq.z), 60.0, 0.9)
+    // the first rock, and the gull that found it
+    place(mut o, rock1, v(-10.6, -0.30, 19.5), 30.0, 1.9); place(mut o, rock2, v(-8.7, -0.30, 20.4), 200.0, 0.9); place(mut o, gull, v(-10.6, 1.55, 19.5), 62.0, 2.2)
+    o
+}
+priv fn material(l: Look) -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), roughness: l.rough, diffuse_transmission: l.thin } }
+impl bloodshot.Painter for Art {
+    fn draw(r: Art, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut vw: ui.View<bloodshot.PreviewMsg>) {
+        vw.stack("art", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let icon = r.s.icon
+            let eye = if icon { v(-3.0, 27.0, 50.0) } else { v(-5.0, 11.5, 56.0) }; let aim = if icon { v(0.0, 3.3, 0.0) } else { v(-5.6, 6.3, 0.0) }
+            stage.scene3d.begin(bloodshot.Camera3D { eye, target: aim, focus_distance: 50.0, fov_y_deg: if icon { 32.0 } else { 26.0 } }, bloodshot.Trace3D {
+                spp: 64u32, bounces: 5u32, sample_key: .Some(191u64), denoise_passes: 2u32, coverage_filter: 0.6, firefly_limit: 6.0
+                environment: if icon { v(0.80, 0.42, 0.26) } else { v(0.98, 0.60, 0.42) }, zenith: if icon { v(0.25, 0.30, 0.42) } else { v(-0.62, -0.10, 0.34) }, dome_power: if icon { 1.0 } else { 0.55 }, exposure: 1.0
+                fog: if icon { bloodshot.Fog {} } else { bloodshot.Fog { density: 0.0042, start_m: 70.0, color: v(0.98, 0.62, 0.45) } }
+            })
+            let id = bloodshot.Transform3D {}; let w = v(1.0, 1.0, 1.0)
+            stage.scene3d.directional(r.card, v(-0.84, -0.33, -0.40).unit(), 1.6, v(5.6, 3.7, 2.15))
+            stage.scene3d.instance(r.land, id, bloodshot.Material3D { albedo: w, roughness: 0.27, clearcoat: 0.25, coat_roughness: 0.2 })
+            stage.scene3d.instance(r.sea, id, bloodshot.Material3D { albedo: w, roughness: 0.13, base_ior: 1.33 })
+            let hot = v(7.5, 7.5, 7.5); let melt = bloodshot.Material3D { albedo: v(0.02, 0.015, 0.015), roughness: 0.35, emission: hot, emissive_map: r.glow.clamp() }
+            stage.scene3d.instance(r.lava, id, melt); stage.scene3d.instance(r.pool, id, melt)
+            let wool = bloodshot.Material3D { albedo: v(0.93, 0.92, 0.93), roughness: 1.0, diffuse_transmission: 0.45 }
+            stage.scene3d.instance(r.steam, id, wool); if !icon { stage.scene3d.instance(r.smoke, id, wool) } else { stage.scene3d.instance(r.floor, id, bloodshot.Material3D { albedo: hex(0xF2A25C), roughness: 0.8 }) }
+            // the stream lights the rock beside it
+            for i in 0..8u64 { let t = 0.10 + 0.115 * i.to_f32(); let q = r.s.path(t); let y = mx(0.0, r.s.height(q.x, q.z)) + 0.9; stage.scene3d.point_light(r.card, bloodshot.PointLight3D { position: v(q.x, y, q.z), intensity: v(5.2, 1.35, 0.16).mul(if i == 7 { 1.8 } else { 1.0 }), radius: 0.35, softening2: 0.25, specular_scale: 0.4 }) }
+            stage.scene3d.point_light(r.card, bloodshot.PointLight3D { position: v(0.0, r.s.rim() + 0.4, 0.0), intensity: v(16.0, 4.6, 0.6), radius: 0.5, softening2: 0.3, specular_scale: 0.3 })
+            let all = looks(); for q in r.puts { stage.scene3d.instance(q.mesh, q.x, material(all[q.look])) }
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { bloom_threshold: 1.6, bloom_intensity: 0.10, bloom_radius_px: 26.0, star_intensity: 0.0, vignette: 0.08 })
+        }
+    }
+}
+priv fn art(icon: bool, dir: str) -> bloodshot.Scene<Art> needs { std.sys.Fs, std.sys.Stdio } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}; let s = isle(icon)
+    let half = s.wide + 4.6; let n = 360u64; let lm = mesh_grid(n, |i, j| { let x = (i.to_f32() / n.to_f32() - 0.5) * 2.0 * half; let z = (j.to_f32() / n.to_f32() - 0.5) * 2.0 * half; v(x, s.height(x, z), z) })
+    let lp: Vec<bloodshot.Paint3D> = []; for i in 0..lm.positions.len() { lp.push(land_paint(s, lm.positions[i], lm.normals[i])) }
+    // the sea: rings, fine near the island and coarse at the horizon; on the icon a round slab
+    let rings = 420u64; let edge = if icon { 17.4f32 } else { 1400.0 }
+    let sm = net(720u64, rings, |i, j| { let a = -(i.to_f32()) / 720.0 * 6.2831853; let t = j.to_f32() / rings.to_f32(); let r = if icon { mixf(7.0, 17.4, mn(1.0, t * 1.06)) } else { 7.0 + 26.0 * t + (edge - 33.0) * std.f32.pow(t, 9.0) }; let x = sn(a) * r; let z = cs(a) * r; let y = wave(x, z, r); if icon && t > 0.944 { let b = (t - 0.944) / 0.056; if b < 0.4 { y = -0.5 * b } else { y = -0.2 - 3.0 * (b - 0.4) } }; v(x, y, z) })
+    let sp: Vec<bloodshot.Paint3D> = []; for q in sm.positions { sp.push(sea_paint(s, q)) }
+    let pic = lava_picture(s); let glow = g.image(256u32, 2048u32, pic.view_of())?
+    let toe = s.path(0.955); let puts = plant(s, mut g, dir)?
+    let rig = Art { s, land: g.painted_mesh(move lm, lp.view_of())?, sea: g.painted_mesh(move sm, sp.view_of())?, lava: g.add(lava_mesh(s)), pool: g.add(pool_mesh(s))
+        steam: g.add(if icon { puff(v(toe.x - 1.4, 0.3, toe.z + 0.3), v(-1.4, 2.0, 0.0), 0.6, 1.0, 12u64, 40u64, 0.09) } else { puff(v(toe.x - 0.7, 0.35, toe.z + 0.3), v(-4.6, 4.6, -0.6), 0.55, 1.35, 34u64, 40u64, 0.09) })
+        smoke: g.add(puff(v(0.0, s.rim() + 0.3, 0.0), v(-3.4, 2.7, -0.6), 0.40, 0.85, 16u64, 90u64, 0.08)), card: g.add(bloodshot.Mesh3D.panel()), floor: g.add(net(1u64, 1u64, |i, j| v((i.to_f32() - 0.5) * 900.0, -2.05, (j.to_f32() - 0.5) * 900.0))), glow, puts: move puts }
+    let seq = bloodshot.Seq.new(); let _ = seq.beat("Dawn"); seq.seek(bloodshot.ms(1000))
+    bloodshot.Scene<Art> { title: "New Land Smell", duration_ns: bloodshot.ms(1000), rig: move rig, geometry: move g, spec: bloodshot.CanvasSpec.hd1080p60(), tl: seq.compile_timeline()?, audio: [] }
+}
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let icon = match std.sys.Env.var("NLS_ART") { .Some(k) => k == "icon", .None => false }; let dir = match std.sys.Env.var("NLS_MODELS") { .Some(k) => k, .None => "../models" }
+        let scene = try { art(icon, dir)? } catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        bloodshot.run_cli(scene)
+    }
+}

@@ -1,0 +1,496 @@
+/// The people who arrive, and everything they arrive with. An invented seafaring people: limpet hats, wave weaving, long scarves.
+/// Left is +X (they face +Z). Boats point their bows at +Z and float with the waterline at y = 0.
+namespace bloodshot.nls
+
+// ------------------------------------------------------------------ paint
+priv fn chan(c: u32, s: u32) -> f32 { ((c >> s) & 0xFFu32).to_f32() }
+priv fn pack(r: f32, g: f32, b: f32) -> u32 { (mx(0.0, mn(255.0, r)).to_u32() << 16u32) | (mx(0.0, mn(255.0, g)).to_u32() << 8u32) | mx(0.0, mn(255.0, b)).to_u32() }
+priv fn shade(c: u32, k: f32) -> u32 { pack(chan(c, 16u32) * k, chan(c, 8u32) * k, chan(c, 0u32) * k) }
+priv fn blend(a: u32, b: u32, t: f32) -> u32 { let u = 1.0 - t; pack(chan(a, 16u32) * u + chan(b, 16u32) * t, chan(a, 8u32) * u + chan(b, 8u32) * t, chan(a, 0u32) * u + chan(b, 0u32) * t) }
+/// Worn by salt and handled by people: nothing is quite one colour.
+priv fn worn(c: u32, q: bloodshot.V3) -> u32 { ink(shade(c, 1.0 + 0.09 * fuzz(q, 13.0) + 0.05 * fuzz(q, 37.0)), 1.0) }
+priv fn still() -> bloodshot.Transform3D { at(0.0, 0.0, 0.0) }
+/// Painted corner by corner, in the mesh's own space, then placed.
+priv fn wash(mut m: Model, node: str, mat: str, g: bloodshot.Mesh3D, x: bloodshot.Transform3D, f: (bloodshot.V3, bloodshot.V3) -> u32) {
+    let o = mesh(); put(mut o, g, x); let d: Vec<u32> = []
+    for i in 0..g.positions.len() { d.push(worn(f(g.positions[i], g.normals[i]), g.positions[i])) }
+    m.parts.push(Part { node: node.clone(), mat: mat.clone(), mesh: move o, dye: move d })
+}
+priv fn coat(mut m: Model, node: str, mat: str, g: bloodshot.Mesh3D, c: u32) { wash(mut m, node, mat, g, still(), |q, n| shade(c, 0.86 + 0.16 * ramp(-0.8, 0.8, n.y))) }
+/// Cloth, planks, hulls: a grid whose every cell has its own colour. `c` is asked (column, row, which half).
+priv fn weave(mut m: Model, node: str, mat: str, nu: u64, nv: u64, both: bool, f: (f32, f32) -> bloodshot.V3, c: (u64, u64, u64) -> u32) {
+    let o = mesh(); let d: Vec<u32> = []
+    for j in 0..nv { for i in 0..nu {
+        let ps: Vec<bloodshot.V3> = []; let ns: Vec<bloodshot.V3> = []
+        for k in 0..4 {
+            let a = if k == 1 || k == 2 { i + 1 } else { i }; let b = if k >= 2 { j + 1 } else { j }
+            let u = a.to_f32() / nu.to_f32(); let w = b.to_f32() / nv.to_f32(); let e = 0.012; let w2 = mx(e * 1.5, mn(1.0 - e * 1.5, w))
+            let n = f(u + e, w2).sub(f(u - e, w2)).cross(f(u, w2 + e).sub(f(u, w2 - e))); let q = f(u, w)
+            ps.push(q); ns.push(if n.length() < 0.0000000001 { v(0.0, 1.0, 0.0) } else { n.unit() })
+        }
+        let flip = (i + j) % 2 == 1
+        for h in 0..2 {
+            let (a, b, e) = if flip { if h == 0 { (0u64, 1u64, 2u64) } else { (0u64, 2u64, 3u64) } } else { if h == 0 { (0u64, 1u64, 3u64) } else { (1u64, 2u64, 3u64) } }
+            if ps[b].sub(ps[a]).cross(ps[e].sub(ps[a])).length() < 0.00000001 { continue }
+            let col = c(i, j, h)
+            smooth3(mut o, ps[a], ps[b], ps[e], ns[a], ns[b], ns[e]); d.push(worn(col, ps[a])); d.push(worn(col, ps[b])); d.push(worn(col, ps[e]))
+            if both { let dim = shade(col, 0.93); smooth3(mut o, ps[a], ps[e], ps[b], ns[a].mul(-1.0), ns[e].mul(-1.0), ns[b].mul(-1.0)); d.push(worn(dim, ps[a])); d.push(worn(dim, ps[e])); d.push(worn(dim, ps[b])) }
+        }
+    } }
+    m.parts.push(Part { node: node.clone(), mat: mat.clone(), mesh: move o, dye: move d })
+}
+priv const TAU: f32 = 6.2831853
+/// The same cloth, right side in.
+priv fn weave_in(mut m: Model, node: str, mat: str, nu: u64, nv: u64, both: bool, f: (f32, f32) -> bloodshot.V3, c: (u64, u64, u64) -> u32) { weave(mut m, node, mat, nu, nv, both, |u, w| f(1.0 - u, w), |i, j, h| c(nu - 1 - i, j, h)) }
+/// One part for each material on each node.
+priv fn tidy(m: Model) -> Model {
+    let o = Model { name: m.name.clone() }
+    for i in 0..m.parts.len() {
+        let w = o.parts.len(); for k in 0..o.parts.len() { if o.parts[k].node == m.parts[i].node && o.parts[k].mat == m.parts[i].mat { w = k } }
+        if w == o.parts.len() { o.parts.push(Part { node: m.parts[i].node.clone(), mat: m.parts[i].mat.clone(), mesh: mesh() }) }
+        o.parts[w].mesh.push_mesh(m.parts[i].mesh, still()); for c in m.parts[i].dye { o.parts[w].dye.push(c) }
+    }
+    o
+}
+priv fn mirror(q: bloodshot.V3) -> bloodshot.V3 { v(std.f32.abs(q.x), q.y, q.z) }
+
+// ------------------------------------------------------------------ people
+@derive(Copy)
+pub struct Soul { pub id: u32, pub skin: u32, pub hair: u32, pub iris: u32, pub hip: f32, pub hx: f32, pub sh: f32, pub sx: f32, pub hy: f32, pub hz: f32, pub hs: f32, pub w: f32, pub jaw: f32, pub cheek: f32, pub nose: f32, pub long: f32 }
+@derive(Copy)
+pub enum Lump { Skull, Hair, Beard, Cap, Sleeve, Hand, Foot }
+@derive(Copy)
+pub struct Clay { pub k: Lump, pub s: Soul, pub a: bloodshot.V3, pub b: bloodshot.V3, pub r0: f32, pub r1: f32 }
+
+priv fn skull_of(q: bloodshot.V3, s: Soul) -> f32 {
+    let m = mirror(q); let w = s.w
+    let d = ell(q, v(0.0, 0.022, -0.010), v(0.118 * w, 0.120, 0.114))
+    d = un(d, ell(q, v(0.0, -0.052, 0.018), v(0.084 * w * s.jaw, 0.070, 0.080)), 0.05)
+    d = un(d, ell(m, v(0.058 * w, -0.036, 0.070), v(0.038 * s.cheek, 0.033 * s.cheek, 0.032 * s.cheek)), 0.030)
+    d = un(d, ell(q, v(0.0, -0.104, 0.066), v(0.026 * s.jaw, 0.018, 0.018)), 0.024)
+    d = un(d, cap(m, v(0.018, 0.058, 0.098), v(0.066 * w, 0.054, 0.082), 0.010, 0.008), 0.022)
+    d = cut(d, -(m.sub(v(0.045 * w, 0.018, 0.134)).length() - 0.030), 0.014)
+    let nz = 0.112 + 0.012 * s.nose
+    d = un(d, cap(q, v(0.0, 0.032, 0.100), v(0.0, -0.012 - 0.014 * s.long, nz), 0.009, 0.013), 0.014)
+    d = un(d, ell(q, v(0.0, -0.016 - 0.016 * s.long, nz + 0.004), v(0.020 * s.nose, 0.0165 * s.nose, 0.019 * s.nose)), 0.008)
+    d = un(d, ell(m, v(0.017 * s.nose, -0.021 - 0.016 * s.long, nz - 0.010), v(0.011 * s.nose, 0.010 * s.nose, 0.012)), 0.007)
+    let e = ell(m, v(0.120 * w, -0.004, -0.008), v(0.017, 0.035, 0.026)); e = cut(e, -ell(m, v(0.137 * w, -0.002, 0.002), v(0.012, 0.023, 0.016)), 0.005)
+    d = un(d, e, 0.008)
+    un(d, cap(q, v(0.0, -0.10, -0.016), v(0.0, -0.19, -0.022), 0.047, 0.050), 0.025)
+}
+priv fn hair_of(q: bloodshot.V3, s: Soul) -> f32 {
+    let m = mirror(q); let a = std.f32.atan2(q.x, -q.z); let w = s.w
+    let lock = 0.0035 * sn(a * 15.0 + 2.0 * sn(q.y * 26.0))
+    let d = ell(q, v(0.0, 0.030, -0.016), v(0.134 * w, 0.130, 0.131)) + lock
+    let line = q.z - (q.y + 0.060) * 0.60 - 0.010 * sn(q.x * 70.0 + 0.8)
+    d = cut(d, line, 0.010); d = cut(d, -(q.y + 0.085), 0.012); d = cut(d, -(m.sub(v(0.142 * w, -0.008, 0.012)).length() - 0.036), 0.008)
+    if s.id == 1u32 {
+        // wound up out of the way, with a second small one because there was some left over
+        let c = q.sub(v(0.010, 0.138, -0.050)); let r = c.length(); let coil = 0.005 * sn(c.y * 150.0 + std.f32.atan2(c.x, c.z))
+        d = un(d, ell(c, v(0.0, 0.0, 0.0), v(0.078, 0.056, 0.074)) + coil, 0.014); d = un(d, ell(c, v(-0.008, 0.058, 0.0), v(0.043, 0.030, 0.043)) + coil * 0.6, 0.008)
+        d = un(d, cap(m, v(0.108, 0.010, 0.030), v(0.104, -0.050, 0.044), 0.012, 0.005), 0.012)
+    }
+    if s.id == 2u32 { for i in 0..7 { let t = -1.5 + i.to_f32() * 0.5; let c = v(sn(t) * 0.112 * w, -0.070, -cs(t) * 0.100 - 0.010); d = un(d, cap(q, c.add(v(0.0, 0.05, 0.0)), c.add(v(sn(t) * 0.030, -0.028 - 0.012 * rnd(i), -cs(t) * 0.026)), 0.026, 0.006), 0.012) }; d = un(d, cap(q, v(0.03, 0.095, 0.09), v(-0.040, 0.066, 0.112), 0.020, 0.006), 0.012) }
+    if s.id == 5u32 {
+        for i in 0..11 { let t = i.to_f32() * 2.399; let r = 0.28 + 0.060 * i.to_f32(); let n = v(sn(t) * r, 1.05 - r * 0.55, cs(t) * r - 0.12).unit(); let c = v(0.0, 0.030, -0.016).add(n.mul(0.108)); let e = c.add(n.mul(0.052)).add(v(0.026 * sn(t + 1.0), 0.008, 0.020 * cs(t + 1.0))); if e.z < 0.075 || e.y > 0.10 { d = un(d, cap(q, c, e, 0.030, 0.004), 0.010) } }
+        for x in [-1.0f32, 1.0f32] { d = un(d, ell(q, v(0.128 * x, 0.075, -0.040), v(0.046, 0.044, 0.044)) + 0.004 * sn(q.y * 130.0 + q.z * 60.0), 0.008) }
+    }
+    d
+}
+priv fn beard_of(q: bloodshot.V3, s: Soul) -> f32 {
+    let m = mirror(q); let g = 0.0040 * sn(q.x * 120.0 + 2.0 * sn(q.y * 40.0)); let drop = if s.id == 4u32 { 0.085 } else { 0.026 }
+    let d = ell(q, v(0.0, -0.090 - drop * 0.45, 0.056), v(0.096 * s.w - drop * 0.42, 0.058 + drop * 0.75, 0.058))
+    d = un(d, cap(m, v(0.112 * s.w, 0.000, 0.022), v(0.080 * s.w, -0.085, 0.050), 0.013, 0.030), 0.030) + g
+    d = cut(d, -(ell(q, v(0.0, -0.034, 0.124), v(0.062, 0.030, 0.060))), 0.012)
+    un(d, un(cap(m, v(0.006, -0.042, 0.130), v(0.042, -0.050, 0.114), 0.013, 0.011), cap(m, v(0.042, -0.050, 0.114), v(0.074, -0.036, 0.092), 0.011, 0.003), 0.008) + g * 0.5, 0.004)
+}
+impl bloodshot.SdfField for Clay {
+    fn dist(f: Clay, q: bloodshot.V3) -> f32 {
+        match f.k {
+            .Skull => skull_of(q, f.s), .Hair => hair_of(q, f.s), .Beard => beard_of(q, f.s),
+            .Cap => { let d = ell(q, v(0.0, 0.052, -0.014), v(0.137 * f.s.w, 0.122, 0.132)) + 0.0028 * sn(std.f32.atan2(q.x, q.z) * 24.0); d = cut(d, -(q.y - 0.056 - 0.16 * q.z), 0.006); d },
+            .Sleeve => { let u = f.b.sub(f.a).unit(); let d = cap(q, f.a, f.b, f.r0, f.r1) + 0.0025 * sn(q.sub(f.a).dot(u) * 90.0); cut(d, q.sub(f.b).dot(u), 0.006) },
+            .Hand => {
+                // a is the elbow, b the wrist; the hand goes on from there
+                let u = f.b.sub(f.a).unit(); let sd = if f.b.x < 0.0 { -1.0 } else { 1.0 }; let d = cap(q, f.a, f.b, f.r0, f.r1); let c = f.b.add(u.mul(0.026)); let e = q.sub(c)
+                d = un(d, ell(v(e.x * 1.35, e.y, e.z), v(0.0, 0.0, 0.0), v(0.024, 0.032, 0.026)), 0.010)
+                for i in 0..3 { let z = -0.017 + 0.017 * i.to_f32(); d = un(d, cap(e, v(0.0, -0.018, z), v(-0.010 * sd, -0.043, z * 1.1), 0.0095, 0.0080), 0.004) }
+                un(d, cap(e, v(-0.002 * sd, 0.008, 0.020), v(-0.012 * sd, -0.016, 0.036), 0.011, 0.0085), 0.006)
+            },
+            .Foot => { let c = q.sub(f.a); let d = ell(c, v(0.0, 0.0, 0.026), v(0.031, 0.027, 0.056)); d = un(d, ell(c, v(0.006 * f.r0, -0.004, 0.054), v(0.031, 0.022, 0.030)), 0.014); d = un(d, cap(c, v(0.0, 0.0, 0.0), v(0.0, 0.05, -0.002), 0.024, 0.022), 0.014); cut(d, -(c.y + 0.020), 0.006) },
+        }
+    }
+}
+priv fn clay(k: Lump, s: Soul) -> Clay { Clay { k, s, a: v(0.0, 0.0, 0.0), b: v(0.0, -0.1, 0.0), r0: 0.04, r1: 0.04 } }
+priv fn face_z(f: Clay, x: f32, y: f32) -> f32 { let z = 0.30f32; for i in 0..70 { let e = f.dist(v(x, y, z)); if e < 0.0004 { return z }; z -= e * 0.8; if z < -0.2 { return 0.08 } }; z }
+/// Part of an egg, facing +Z: from ring b0 to the pole.
+priv fn egg(c: bloodshot.V3, r: bloodshot.V3, yaw: f32, b0: f32, u: f32, w: f32) -> bloodshot.V3 { let a = u * TAU; let b = b0 + (1.5708 - b0) * w; let x = r.x * cs(a) * cs(b); let z = r.z * sn(b); v(c.x + x * cs(yaw) + z * sn(yaw), c.y + r.y * sn(a) * cs(b), c.z - x * sn(yaw) + z * cs(yaw)) }
+priv fn headspace(s: Soul) -> bloodshot.Transform3D { bloodshot.Transform3D { x: v(s.hs, 0.0, 0.0), y: v(0.0, s.hs, 0.0), z: v(0.0, 0.0, s.hs), origin: v(0.0, s.hy, s.hz) } }
+priv fn inhead(s: Soul, q: bloodshot.V3) -> bloodshot.V3 { v(q.x * s.hs, q.y * s.hs + s.hy, q.z * s.hs + s.hz) }
+
+@derive(Copy)
+pub struct Mood { pub brow: f32, pub tilt: f32, pub lid: f32, pub open: f32, pub grin: f32, pub wide: f32, pub shut: bool, pub gap: bool, pub blush: u32, pub look: f32 }
+priv fn face(mut m: Model, s: Soul, o: Mood, keep: u64) {
+    let f = clay(.Skull, s); let hsp = headspace(s); let sk = s.skin; let bl = o.blush
+    wash(mut m, "head", "skin", carve(f, v(-0.17, -0.17, -0.15), v(0.17, 0.16, 0.18), 0.0085, keep), hsp, |q, n| {
+        let a = mirror(q); let c = blend(sk, bl, 0.62 * ramp(0.046, 0.012, v(a.x - 0.064 * s.w, q.y + 0.034, 0.0).length()) * ramp(0.02, 0.06, q.z))
+        c = blend(c, bl, 0.50 * ramp(0.030, 0.010, v(q.x, q.y + 0.018 + 0.016 * s.long, (q.z - 0.125) * 0.7).length())); c = blend(c, bl, 0.35 * ramp(0.112, 0.130, a.x))
+        shade(c, 0.80 + 0.24 * ramp(-0.13, 0.06, q.y) - 0.10 * ramp(0.036, 0.018, v(a.x - 0.045 * s.w, q.y - 0.020, 0.0).length()))
+    })
+    let ex = 0.045 * s.w; let ey = 0.018
+    for sd in [-1.0f32, 1.0f32] {
+        let ez = face_z(f, ex * sd, ey)
+        if o.shut {
+            let p = mesh(); let pts: Vec<bloodshot.V3> = []; for i in 0..5 { let t = -1.0 + 0.5 * i.to_f32(); let x = ex * sd + 0.024 * t; let y = ey + 0.006 - 0.014 * t * t; pts.push(v(x, y, face_z(f, x, y) + 0.003)) }
+            pipe(mut p, pts.view_of(), 0.0056, 0.0056, 4u64, 2u64); wash(mut m, "head", "hair", p, hsp, |q, n| 0x20120E)
+            // where the smiling went
+            let k = mesh(); for i in 0..3 { let y = ey - 0.010 + 0.011 * i.to_f32(); let x = 0.080 * s.w * sd; let x2 = x + 0.015 * sd; let y2 = y - 0.007 + 0.007 * i.to_f32(); pipe(mut k, [v(x, y, face_z(f, x, y) + 0.0004), v(x2, y2, face_z(f, x2, y2) + 0.0004)], 0.0020, 0.0008, 3u64, 1u64) }; wash(mut m, "head", "skin", k, hsp, |q, n| shade(sk, 0.62))
+        } else {
+            let c = v(ex * sd, ey, ez - 0.004); let r = v(0.0245, 0.0275, 0.0150); let yaw = 0.26 * sd; let iris = s.iris
+            weave(mut m, "head", "eye", 12u64, 2u64, false, |u, w| inhead(s, egg(c, r, yaw, 0.0, u, w)), |i, j, h| 0xFFF8EC)
+            let c2 = v(c.x + (o.look - 0.16 * sd) * 0.022 , c.y - 0.0015, c.z + 0.0030); let r2 = v(0.0202, 0.0222, 0.0136)
+            weave(mut m, "head", "eye", 10u64, 2u64, false, |u, w| inhead(s, egg(c2, r2, yaw * 0.8, 0.28, u, w)), |i, j, h| if j == 0 { iris } else { 0x140C0C })
+            let c3 = v(c2.x + 0.0062, c2.y + 0.0076, c2.z + 0.0116); weave(mut m, "head", "eye", 6u64, 1u64, false, |u, w| inhead(s, egg(c3, v(0.0054, 0.0058, 0.0034), yaw, 0.0, u, w)), |i, j, h| 0xFFFFFF)
+            let l0 = o.lid
+            weave(mut m, "head", "skin", 6u64, 2u64, false, |u, w| { let th = -1.45 + 2.9 * u; let ph = l0 + 0.10 * sn(u * 3.14159) + (1.50 - l0) * w; let x = 0.0272 * sn(th) * cs(ph); let z = 0.0178 * cs(th) * cs(ph); inhead(s, v(c.x + x * cs(yaw) + z * sn(yaw), c.y + 0.0302 * sn(ph), c.z - x * sn(yaw) + z * cs(yaw))) }, |i, j, h| if j == 0 { shade(sk, 0.66) } else { shade(sk, 0.93) })
+        }
+        let b = mesh(); let by = ey + 0.044 + o.brow; let pts: Vec<bloodshot.V3> = []; for i in 0..4 { let t = i.to_f32() / 3.0; let x = sd * (0.020 + 0.052 * s.w * t); let y = by + o.tilt * (0.5 - t) + 0.012 * sn(t * 3.0); pts.push(v(x, y, face_z(f, x, y) + 0.003)) }
+        pipe(mut b, pts.view_of(), if s.id == 4u32 { 0.0125 } else { 0.0085 }, 0.0040, 5u64, 2u64); let hr = s.hair; wash(mut m, "head", "hair", b, hsp, |q, n| shade(hr, 0.85))
+    }
+    // the mouth is laid on: a slice of melon, teeth along the top, a tongue at the bottom
+    let my = -0.062 - 0.010 * s.long; let mw = o.wide; let top: Vec<bloodshot.Point2> = []; for i in 0..7 { let t = -1.0 + i.to_f32() / 3.0; top.push(pt(mw * t, my + o.grin * t * t)) }
+    let pts: Vec<bloodshot.Point2> = []; for q in top { pts.push(q) }; for i in 0..5 { let t = 0.72 - 0.36 * i.to_f32(); pts.push(pt(mw * t, my + o.grin * t * t - mx(0.0045, o.open * (1.0 - t * t * 0.9)))) }
+    wash(mut m, "head", "skin", onto(plate(pts.view_of()), f, .Front, 0.045, 0.0012), hsp, |q, n| if o.open > 0.012 { 0x5A1820 } else { shade(sk, 0.42) })
+    if o.open > 0.012 {
+        let th: Vec<bloodshot.Point2> = []; for i in 0..5 { let t = -0.80 + 0.40 * i.to_f32(); th.push(pt(mw * t, my + o.grin * t * t - 0.0008)) }; for i in 0..5 { let t = 0.72 - 0.36 * i.to_f32(); th.push(pt(mw * t, my + o.grin * t * t - o.open * 0.32)) }
+        if o.gap { for x in [-1.0f32, 1.0f32] { wash(mut m, "head", "eye", onto(plate([pt(x * 0.003, my), pt(x * 0.017, my + 0.002), pt(x * 0.016, my - 0.013), pt(x * 0.004, my - 0.014)]), f, .Front, 0.03, 0.0030), hsp, |q, n| 0xFFF6E4) } } else { wash(mut m, "head", "eye", onto(plate(th.view_of()), f, .Front, 0.045, 0.0030), hsp, |q, n| 0xFFF6E4) }
+        wash(mut m, "head", "skin", onto(plate([pt(-mw * 0.42, my - o.open * 0.82), pt(0.0, my - o.open * 0.97), pt(mw * 0.42, my - o.open * 0.82), pt(0.0, my - o.open * 0.60)]), f, .Front, 0.03, 0.0026), hsp, |q, n| 0xD8606A)
+    }
+}
+priv fn arm(mut m: Model, s: Soul, sd: f32, elbow: bloodshot.V3, wrist: bloodshot.V3, r: f32, c: (u64, u64, u64) -> u32) {
+    let node = if sd > 0.0 { "armL" } else { "armR" }; let a = v(s.sx * sd, s.sh, 0.0); let e = v(elbow.x * sd, elbow.y, elbow.z); let w = v(wrist.x * sd, wrist.y, wrist.z); let sk = s.skin
+    let lo = v(mn(e.x, w.x) - 0.065, mn(e.y, w.y) - 0.10, mn(e.z, w.z) - 0.06); let hi = v(mx(e.x, w.x) + 0.065, mx(e.y, w.y) + 0.09, mx(e.z, w.z) + 0.08)
+    // a sleeve: elbow end first, up over the shoulder
+    let ax = a.sub(e); let n = ax.length(); let up = ax.unit(); let e2 = v(0.0, 0.0, 1.0).sub(up.mul(up.z)).unit(); let e1 = up.cross(e2); let o = e.sub(up.mul(0.010))
+    weave(mut m, node, "cloth", 8u64, 7u64, false, |u, t| {
+        let k = [v(0.35, 0.02, 0.0), v(1.20, 0.0, 0.0), v(1.24, 0.20, 0.0), v(1.12, 0.42, 0.0), v(1.06, 0.70, 0.0), v(1.02, 1.0, 0.0), v(0.74, 1.0, 0.62), v(0.0, 1.0, 0.92)]; let x = t * 7.0; let j0 = (x + 0.001).to_u64(); let j = if j0 > 6 { 6u64 } else { j0 }; let g = mx(0.0, x - j.to_f32()); let q = k[j].mul(1.0 - g).add(k[j + 1].mul(g))
+        let h = u * TAU; o.add(up.mul((n + 0.010) * q.y + r * q.z)).add(e1.mul(sn(h) * r * q.x)).add(e2.mul(cs(h) * r * q.x))
+    }, |i, j, h| if j == 0 { shade(c(i, 1u64, h), 0.6) } else { c(i, j, h) })
+    wash(mut m, node, "skin", carve(Clay { k: .Hand, s, a: e.add(up.mul(0.012)), b: w, r0: r * 0.70, r1: r * 0.54 }, lo, hi, 0.0065, 104u64), still(), |q, n| shade(sk, 0.84 + 0.18 * ramp(-0.5, 0.8, n.y)))
+}
+priv fn legs(mut m: Model, s: Soul, cuff: f32, r: f32, trouser: u32, trim: u32, shoe: u32) {
+    let sk = s.skin
+    for sd in [-1.0f32, 1.0f32] {
+        let node = if sd > 0.0 { "legL" } else { "legR" }; let x = s.hx * sd
+        weave(mut m, node, "cloth", 8u64, 5u64, false, |u, w| { let a = u * TAU; let y = if w < 0.19 { cuff } else { cuff + (s.hip + 0.03 - cuff) * (w - 0.2) / 0.8 }; let k = if w < 0.19 { 0.6 } else if w < 0.5 { 1.12 } else { 1.0 + 0.1 * w }; v(x + sn(a) * r * k, y, cs(a) * r * k) }, |i, j, h| if j <= 1 { trim } else { shade(trouser, 0.80 + 0.06 * j.to_f32()) })
+        let l = mesh(); cone(mut l, v(x, 0.030, -0.002), v(x, cuff + 0.02, 0.0), 0.021, 0.027, 7u64); wash(mut m, node, "skin", l, still(), |q, n| shade(sk, 0.80 + 1.2 * q.y))
+        wash(mut m, node, if shoe == 0u32 { "skin" } else { "hide" }, carve(Clay { k: .Foot, s, a: v(x, 0.022, 0.0), b: v(x, 0.0, 0.0), r0: sd, r1: 0.0 }, v(x - 0.05, -0.02, -0.05), v(x + 0.05, 0.10, 0.11), 0.0075, 66u64), still(), |q, n| if shoe == 0u32 { shade(sk, 0.85 + 0.3 * n.y * 0.4) } else { shade(shoe, 0.80 + 0.25 * ramp(0.0, 0.05, q.y)) })
+    }
+}
+/// A garment round the body. Knots are (half width, height, half depth) from hem to neck; `belly` pushes the front out.
+priv fn garb(mut m: Model, node: str, k: [bloodshot.V3], nu: u64, nv: u64, belly: f32, lean: f32, folds: f32, c: (u64, u64, u64) -> u32) {
+    let y0 = k[0].y; let y1 = k[k.len - 1].y
+    weave(mut m, node, "cloth", nu, nv, false, |u, w| {
+        let a = u * TAU; let t = mx(0.0, (w * nv.to_f32() - 1.0) / (nv.to_f32() - 1.0)); let q = along(k, t); let in_ = if w * nv.to_f32() < 0.5 { 0.25 } else { 1.0 }; let h = (q.y - y0) / (y1 - y0)
+        let f = 1.0 + folds * sn(a * 5.0 + 0.7) * (1.0 - h); let z = cs(a) * q.z * f; if cs(a) > 0.0 { z += belly * cs(a) * sn(mx(0.0, mn(1.0, h * 1.15)) * 3.14159) }
+        v(sn(a) * q.x * f * in_, q.y, z * in_ + lean * h * h)
+    }, c)
+}
+/// A scarf: a fat ring round the neck and one end left to fly.
+priv fn scarf(mut m: Model, s: Soul, y: f32, r: f32, fat: f32, len: f32, a: u32, b: u32) {
+    weave_in(mut m, "root", "cloth", 14u64, 5u64, false, |u, w| { let g = u * TAU; let h = w * TAU; let k = fat * (1.0 + 0.16 * sn(g * 3.0 + 1.0)); let rr = r - k * cs(h); v(sn(g) * rr, y + k * 0.85 * sn(h) + 0.010 * cs(g - 0.4) * -1.0, s.hz * 0.6 + cs(g) * rr) }, |i, j, h| if (i / 2) % 2 == 0 { a } else { b })
+    if len > 0.0 { weave(mut m, "root", "cloth", 2u64, 7u64, true, |u, w| { let x = 0.052 + (u - 0.5) * 0.058 + 0.018 * w; v(x, y - 0.004 - len * w, s.hz * 0.6 + r + fat * 0.7 + 0.016 * sn(w * 5.0) + 0.020 * w) }, |i, j, h| if j == 6 { 0xF2E2C0 } else if j % 2 == 0 { a } else { b }) }
+}
+/// The limpet hat: what you wear at sea. Straw, ribbed like the shell, with a painted rim.
+priv fn limpet(mut m: Model, s: Soul, y: f32, r: f32, h: f32, straw: u32, band: u32, rim: u32) {
+    weave(mut m, "head", "thatch", 20u64, 5u64, false, |u, w| {
+        let a = u * TAU; let e = [v(1.0, -0.12, 0.0), v(1.0, -0.04, 0.0), v(0.66, 0.16, 0.0), v(0.56, 0.42, 0.0), v(0.34, 0.90, 0.0), v(0.0, 1.0, 0.0)]; let j = (w * 5.0 + 0.0001).to_u64(); let jj = if j > 4 { 4u64 } else { j }; let t = w * 5.0 - jj.to_f32(); let q = e[jj].mul(1.0 - t).add(e[jj + 1].mul(t))
+        let sc = 1.0 + 0.045 * cs(a * 10.0) * q.x * q.x; inhead(s, v(sn(a) * r * q.x * sc, y + h * q.y + 0.018 * q.x * q.x * sn(a) * sn(a) + 0.010 * q.x * cs(a * 10.0) + 0.062 * q.x * cs(a), cs(a) * r * q.x * sc * 0.98 - 0.030))
+    }, |i, j, k| if j == 0 { rim } else if j == 2 { if (i + k) % 2 == 0 { band } else { 0xF6E8C8 } } else { shade(straw, if i % 2 == 0 { 1.04 } else { 0.86 }) })
+    weave(mut m, "head", "thatch", 20u64, 1u64, false, |u, w| { let a = -u * TAU; let q = 1.0 - 0.45 * w; let sc = 1.0 + 0.045 * cs(a * 10.0) * q * q; inhead(s, v(sn(a) * r * q * sc, y + h * (-0.12 + 0.10 * w) + 0.018 * q * q * sn(a) * sn(a) + 0.010 * q * cs(a * 10.0) + 0.062 * q * cs(a), cs(a) * r * q * sc * 0.98 - 0.030)) }, |i, j, k| shade(straw, 0.62))
+}
+priv const CREAM: u32 = 0xF4E6C6
+priv const CORAL: u32 = 0xE8694A
+priv const INDIGO: u32 = 0x2C4A86
+priv const TEAL: u32 = 0x1F8F8C
+priv const SAFFRON: u32 = 0xEDA62E
+priv const PLUM: u32 = 0x6E3A66
+
+/// Oona: mends nets, laughs like a gull. pivot head 0 0.43 0, armL 0.105 0.385 0, armR -0.105 0.385 0, legL 0.05 0.19 0, legR -0.05 0.19 0
+pub fn villager1() -> Model {
+    let m = Model { name: "villager1" }
+    let s = Soul { id: 1u32, skin: 0x8A5232, hair: 0x2A1C1E, iris: 0x5A3418, hip: 0.19, hx: 0.05, sh: 0.385, sx: 0.105, hy: 0.555, hz: 0.006, hs: 0.96, w: 1.0, jaw: 0.98, cheek: 1.12, nose: 0.95, long: 0.0 }
+    face(mut m, s, Mood { brow: 0.004, tilt: 0.004, lid: 0.55, open: 0.044, grin: 0.020, wide: 0.045, shut: false, gap: false, blush: 0xC4553A, look: 0.0 }, 450u64)
+    wash(mut m, "head", "hair", carve(clay(.Hair, s), v(-0.17, -0.12, -0.19), v(0.17, 0.25, 0.14), 0.0085, 310u64), headspace(s), |q, n| blend(0x2A1C1E, 0x6A4238, 0.55 * ramp(0.10, 0.22, q.y)))
+    // a woven band, and a hibiscus she did not pick for anyone's benefit
+    weave(mut m, "head", "cloth", 18u64, 2u64, false, |u, w| { let a = u * TAU; let k = 1.060 - w * (0.085 + 0.06 * mx(0.0, cs(a))); inhead(s, v(sn(a) * 0.134 * k, 0.051 + 0.030 * (w - 0.5) + 0.040 * cs(a), cs(a) * 0.132 * k - 0.016)) }, |i, j, h| if (i + h) % 2 == 0 { SAFFRON } else { CORAL })
+    weave(mut m, "head", "petal", 15u64, 2u64, false, |u, w| { let a = u * TAU; let r = 0.052 * w * (0.60 + 0.40 * std.f32.abs(cs(a * 2.5))); inhead(s, v(0.116 + 0.012 * w + 0.74 * r * sn(a), 0.070 + r * cs(a), 0.066 + 0.014 * w - 0.66 * r * sn(a))) }, |i, j, h| if j == 0 { 0xFFD24A } else { 0xF4507A })
+    garb(mut m, "root", [v(0.150, 0.105, 0.128), v(0.138, 0.170, 0.116), v(0.112, 0.250, 0.090), v(0.108, 0.320, 0.082), v(0.108, 0.375, 0.074), v(0.050, 0.425, 0.052)], 18u64, 11u64, 0.018, 0.004, 0.06, |i, j, h| {
+        if j <= 1 { CORAL } else if j == 2 { if h == 0 { CREAM } else { INDIGO } } else if j == 3 { if h == 0 { INDIGO } else { CREAM } } else if j == 5 { SAFFRON } else if j == 6 { if i % 2 == 0 { CORAL } else { SAFFRON } } else if j >= 9 { CREAM } else { shade(INDIGO, 1.0 + 0.1 * (j % 2).to_f32()) } })
+    legs(mut m, s, 0.075, 0.036, 0x3A4A66, CREAM, 0u32)
+    arm(mut m, s, 1.0, v(0.158, 0.305, 0.004), v(0.172, 0.235, 0.036), 0.036, |i, j, h| if j == 1 { CORAL } else if j == 2 { if h == 0 { CREAM } else { INDIGO } } else { INDIGO }); arm(mut m, s, -1.0, v(0.162, 0.305, 0.0), v(0.188, 0.240, 0.040), 0.036, |i, j, h| if j == 1 { CORAL } else if j == 2 { if h == 0 { CREAM } else { INDIGO } } else { INDIGO })
+    for i in 0..7 { let a = -0.95 + 0.317 * i.to_f32(); let b = mesh(); put(mut b, bloodshot.Mesh3D.octahedron(if i == 3 { 0.021 } else { 0.0145 }), at(sn(a) * 0.084, 0.390 - 0.022 * cs(a) , 0.008 + cs(a) * 0.080)); coat(mut m, "root", "shell", b, if i % 2 == 0 { 0xFFEAD6 } else { 0xF0A890 }) }
+    tidy(m)
+}
+/// Brill: seventeen, all elbows, the lookout because he was tallest. pivot head 0 0.475 0, armL 0.092 0.43 0, armR -0.092 0.43 0, legL 0.042 0.235 0, legR -0.042 0.235 0
+pub fn villager2() -> Model {
+    let m = Model { name: "villager2" }
+    let s = Soul { id: 2u32, skin: 0xC98C5C, hair: 0x4A2A1A, iris: 0x3E7A5A, hip: 0.235, hx: 0.042, sh: 0.43, sx: 0.092, hy: 0.600, hz: 0.008, hs: 0.90, w: 0.92, jaw: 0.90, cheek: 0.86, nose: 1.12, long: 1.0 }
+    face(mut m, s, Mood { brow: 0.012, tilt: -0.004, lid: 0.80, open: 0.004, grin: 0.014, wide: 0.036, shut: false, gap: false, blush: 0xD8603C, look: 0.12 }, 450u64)
+    wash(mut m, "head", "hair", carve(clay(.Hair, s), v(-0.17, -0.14, -0.17), v(0.17, 0.18, 0.14), 0.0085, 270u64), headspace(s), |q, n| blend(0x4A2A1A, 0x9A5A2C, 0.6 * ramp(-0.02, -0.12, q.y)))
+    limpet(mut m, s, 0.098, 0.190, 0.105, 0xE2BC6C, TEAL, CORAL)
+    garb(mut m, "root", [v(0.094, 0.200, 0.074), v(0.092, 0.250, 0.070), v(0.086, 0.310, 0.066), v(0.094, 0.390, 0.068), v(0.092, 0.425, 0.064), v(0.044, 0.468, 0.048)], 14u64, 10u64, 0.004, 0.006, 0.03, |i, j, h| if j <= 1 { SAFFRON } else if j == 4 { if h == 0 { CREAM } else { TEAL } } else if j % 2 == 0 { CREAM } else { TEAL })
+    legs(mut m, s, 0.115, 0.034, 0x8A6A4A, SAFFRON, 0x7A4A2C)
+    arm(mut m, s, 1.0, v(0.140, 0.330, -0.006), v(0.150, 0.235, 0.022), 0.031, |i, j, h| if j == 1 { SAFFRON } else if j == 3 { CREAM } else { TEAL }); arm(mut m, s, -1.0, v(0.142, 0.330, -0.004), v(0.154, 0.238, 0.026), 0.031, |i, j, h| if j == 1 { SAFFRON } else if j == 3 { CREAM } else { TEAL })
+    scarf(mut m, s, 0.462, 0.062, 0.023, 0.190, CORAL, CREAM)
+    tidy(m)
+}
+/// Big Tam: rows, cooks, cries at sunsets. pivot head 0 0.41 0, armL 0.135 0.375 0, armR -0.135 0.375 0, legL 0.062 0.16 0, legR -0.062 0.16 0
+pub fn villager3() -> Model {
+    let m = Model { name: "villager3" }
+    let s = Soul { id: 3u32, skin: 0xEDB48C, hair: 0xC45A22, iris: 0x3A6C9A, hip: 0.16, hx: 0.062, sh: 0.375, sx: 0.135, hy: 0.540, hz: 0.012, hs: 0.98, w: 1.07, jaw: 1.12, cheek: 1.16, nose: 1.30, long: 0.1 }
+    face(mut m, s, Mood { brow: 0.006, tilt: 0.014, lid: 0.72, open: 0.022, grin: 0.010, wide: 0.034, shut: false, gap: false, blush: 0xE86450, look: -0.06 }, 410u64)
+    wash(mut m, "head", "hair", carve(clay(.Beard, s), v(-0.16, -0.22, -0.03), v(0.16, 0.05, 0.17), 0.0085, 240u64), headspace(s), |q, n| blend(0xC45A22, 0xEE9A4A, 0.6 * ramp(-0.05, -0.17, q.y)))
+    wash(mut m, "head", "cloth", carve(clay(.Cap, s), v(-0.17, 0.0, -0.17), v(0.17, 0.20, 0.15), 0.0085, 140u64), headspace(s), |q, n| if q.y > 0.125 { 0x355C9C } else { 0x24467E })
+    weave(mut m, "head", "cloth", 18u64, 3u64, false, |u, w| { let a = u * TAU; let z = cs(a); let k = 1.0 + 0.10 * sn(w * 3.14159) - 0.075 * w; inhead(s, v(sn(a) * 0.148 * k, 0.050 + 0.046 * w + 0.022 * z, z * 0.133 * k - 0.014)) }, |i, j, h| if j == 1 { if i % 2 == 0 { CORAL } else { CREAM } } else { CREAM })
+    wash(mut m, "head", "hair", carve(clay(.Hair, s), v(-0.17, -0.12, -0.17), v(0.17, 0.18, 0.14), 0.0085, 150u64), headspace(s), |q, n| 0xB04E1C)
+    let pm = mesh(); put(mut pm, bloodshot.Mesh3D.icosphere(0.034, 1u32), at(0.0, 0.190, -0.014)); wash(mut m, "head", "cloth", bend(pm, 20.0, |q| q.add(v(0.0, 0.004 * sn(q.x * 300.0), 0.004 * cs(q.y * 300.0)))), headspace(s), |q, n| CREAM)
+    garb(mut m, "root", [v(0.120, 0.115, 0.100), v(0.150, 0.170, 0.124), v(0.162, 0.235, 0.128), v(0.148, 0.310, 0.108), v(0.128, 0.375, 0.088), v(0.055, 0.420, 0.060)], 18u64, 9u64, 0.050, 0.008, 0.0, |i, j, h| if j <= 1 { 0x9A3A2A } else if j == 4 { if h == 0 { SAFFRON } else { 0x9A3A2A } } else if j % 2 == 0 { CREAM } else { CORAL })
+    legs(mut m, s, 0.070, 0.050, 0x4E6A5A, 0xC8B890, 0u32)
+    arm(mut m, s, 1.0, v(0.205, 0.295, 0.010), v(0.205, 0.215, 0.050), 0.046, |i, j, h| if j == 1 { 0x9A3A2A } else if j % 2 == 0 { CREAM } else { CORAL }); arm(mut m, s, -1.0, v(0.205, 0.295, 0.010), v(0.205, 0.215, 0.050), 0.046, |i, j, h| if j == 1 { 0x9A3A2A } else if j % 2 == 0 { CREAM } else { CORAL })
+    tidy(m)
+}
+/// Grandmother-of-the-boat's husband, Old Wick: has outlived four captains and a goat. pivot head 0 0.375 0.03, armL 0.1 0.34 0.01, armR -0.1 0.34 0.01, legL 0.045 0.15 0, legR -0.045 0.15 0
+pub fn elder() -> Model {
+    let m = Model { name: "elder" }
+    let s = Soul { id: 4u32, skin: 0x8E5E40, hair: 0xF2EEE4, iris: 0x4A3020, hip: 0.15, hx: 0.045, sh: 0.34, sx: 0.100, hy: 0.490, hz: 0.048, hs: 0.94, w: 0.97, jaw: 0.90, cheek: 1.02, nose: 1.32, long: 0.7 }
+    face(mut m, s, Mood { brow: 0.000, tilt: 0.008, lid: 0.4, open: 0.004, grin: 0.012, wide: 0.030, shut: true, gap: false, blush: 0xC4583C, look: 0.0 }, 450u64)
+    wash(mut m, "head", "hair", carve(clay(.Beard, s), v(-0.16, -0.27, -0.03), v(0.16, 0.05, 0.17), 0.0085, 240u64), headspace(s), |q, n| blend(0xD8D0C4, 0xFFFCF4, ramp(-0.05, -0.17, q.y)))
+    wash(mut m, "head", "hair", carve(clay(.Hair, s), v(-0.17, -0.12, -0.17), v(0.17, 0.18, 0.14), 0.0085, 180u64), headspace(s), |q, n| 0xEAE4D8)
+    limpet(mut m, s, 0.100, 0.200, 0.115, 0xC8A060, PLUM, SAFFRON)
+    garb(mut m, "root", [v(0.150, 0.085, 0.130), v(0.142, 0.150, 0.122), v(0.128, 0.225, 0.108), v(0.118, 0.290, 0.094), v(0.104, 0.335, 0.080), v(0.052, 0.375, 0.056)], 18u64, 10u64, 0.006, 0.030, 0.07, |i, j, h| if j <= 1 { SAFFRON } else if j == 2 { if h == 0 { CREAM } else { PLUM } } else if j == 3 { if h == 0 { PLUM } else { CORAL } } else if j == 6 { if i % 2 == 0 { SAFFRON } else { TEAL } } else { shade(PLUM, 1.0 + 0.12 * (j % 2).to_f32()) })
+    legs(mut m, s, 0.055, 0.030, 0x4A3A4A, PLUM, 0x8A5A34)
+    arm(mut m, s, 1.0, v(0.150, 0.265, 0.020), v(0.158, 0.205, 0.060), 0.036, |i, j, h| if j == 1 { SAFFRON } else if j == 2 { if h == 0 { CORAL } else { PLUM } } else { PLUM }); arm(mut m, s, -1.0, v(0.152, 0.265, 0.040), v(0.172, 0.262, 0.110), 0.036, |i, j, h| if j == 1 { SAFFRON } else if j == 2 { if h == 0 { CORAL } else { PLUM } } else { PLUM })
+    // a driftwood staff with a bell-shell on it: goes where his right hand goes
+    let st = mesh(); pipe(mut st, [v(-0.176, -0.005, 0.140), v(-0.170, 0.20, 0.130), v(-0.180, 0.38, 0.138), v(-0.172, 0.545, 0.134), v(-0.140, 0.590, 0.138), v(-0.120, 0.555, 0.142)], 0.0140, 0.0095, 5u64, 2u64); wash(mut m, "armR", "wood", st, still(), |q, n| blend(0x6A4A30, 0xC8AE88, ramp(0.0, 0.5, q.y)))
+    let bl = mesh(); put(mut bl, lathe([p(0.0, 0.034), p(0.012, 0.030), p(0.022, 0.0), p(0.014, 0.004)], 7u32), at(-0.120, 0.508, 0.142)); coat(mut m, "armR", "shell", bl, 0xFFD8C0)
+    tidy(m)
+}
+/// Pip: six, and has already named the island. pivot head 0 0.285 0, armL 0.075 0.255 0, armR -0.075 0.255 0, legL 0.034 0.12 0, legR -0.034 0.12 0
+pub fn child() -> Model {
+    let m = Model { name: "child" }
+    let s = Soul { id: 5u32, skin: 0xB47448, hair: 0x3A2418, iris: 0x4A2C14, hip: 0.12, hx: 0.034, sh: 0.255, sx: 0.072, hy: 0.398, hz: 0.006, hs: 0.86, w: 1.02, jaw: 0.96, cheek: 1.22, nose: 0.74, long: -0.3 }
+    face(mut m, s, Mood { brow: 0.014, tilt: 0.002, lid: 0.86, open: 0.036, grin: 0.016, wide: 0.042, shut: false, gap: true, blush: 0xE0603C, look: 0.0 }, 460u64)
+    wash(mut m, "head", "hair", carve(clay(.Hair, s), v(-0.20, -0.12, -0.19), v(0.20, 0.23, 0.15), 0.0085, 370u64), headspace(s), |q, n| blend(0x3A2418, 0x8A5228, 0.6 * ramp(0.10, 0.20, q.y + 0.4 * std.f32.abs(q.x))))
+    garb(mut m, "root", [v(0.072, 0.095, 0.062), v(0.078, 0.140, 0.066), v(0.074, 0.190, 0.062), v(0.070, 0.250, 0.056), v(0.034, 0.285, 0.038)], 12u64, 7u64, 0.012, 0.004, 0.0, |i, j, h| if j % 2 == 0 { SAFFRON } else { CREAM })
+    legs(mut m, s, 0.072, 0.030, CORAL, CREAM, 0u32)
+    arm(mut m, s, 1.0, v(0.128, 0.235, 0.010), v(0.165, 0.275, 0.026), 0.027, |i, j, h| if j % 2 == 1 { SAFFRON } else { CREAM }); arm(mut m, s, -1.0, v(0.128, 0.235, 0.010), v(0.165, 0.275, 0.026), 0.027, |i, j, h| if j % 2 == 1 { SAFFRON } else { CREAM })
+    // the ring stays on until further notice
+    weave_in(mut m, "root", "paint", 16u64, 6u64, false, |u, w| { let a = u * TAU; let b = w * TAU; let r = 0.106 - 0.034 * cs(b); v(sn(a) * r, 0.152 + 0.034 * sn(b) + 0.006 * sn(a), cs(a) * r) }, |i, j, h| if (i / 2) % 2 == 0 { 0xF25A4A } else { 0xFFF4E0 })
+    tidy(m)
+}
+
+// ------------------------------------------------------------------ what they brought
+priv fn case_(mut m: Model, x: bloodshot.Transform3D, w: f32, h: f32, d: f32, c: u32, strap: u32, sticker: u32) {
+    let b = mesh(); bar(mut b, v(-w * 0.5, 0.0, -d * 0.5), v(w * 0.5, h, d * 0.5), 0.022); wash(mut m, "root", "hide", b, x, |q, n| shade(c, 0.82 + 0.22 * ramp(0.0, h, q.y) - 0.10 * ramp(0.42, 0.5, std.f32.abs(q.x) / w)))
+    let g = mesh(); for s in [-0.27f32, 0.27f32] { bar(mut g, v(w * s - 0.020, -0.004, -d * 0.5 - 0.006), v(w * s + 0.020, h + 0.006, d * 0.5 + 0.006), 0.0) }; bar(mut g, v(-w * 0.5 - 0.003, h * 0.54, -d * 0.5 - 0.003), v(w * 0.5 + 0.003, h * 0.60, d * 0.5 + 0.003), 0.0); pipe(mut g, [v(-0.060, h * 0.44, d * 0.5), v(-0.052, h * 0.34, d * 0.5 + 0.034), v(0.052, h * 0.34, d * 0.5 + 0.034), v(0.060, h * 0.44, d * 0.5)], 0.009, 0.009, 6u64, 3u64); wash(mut m, "root", "hide", g, x, |q, n| strap)
+    let k = mesh(); for s in [-0.27f32, 0.27f32] { box_c(mut k, v(w * s, h * 0.60, d * 0.5 + 0.009), v(0.030, 0.034, 0.010), 0.0) }; for s in [-1.0f32, 1.0f32] { for t in [-1.0f32, 1.0f32] { for y in [0.022f32, h - 0.022] { box_c(mut k, v(s * (w * 0.5 - 0.018), y, t * (d * 0.5 - 0.018)), v(0.050, 0.050, 0.050), 0.010) } } }; wash(mut m, "root", "brass", k, x, |q, n| 0xD8A848)
+    let st = mesh(); put(mut st, slab([pt(-0.034, -0.026), pt(0.034, -0.026), pt(0.034, 0.026), pt(-0.034, 0.026)], 0.004, 0.0), turn(v(0.0, 0.0, 1.0), 11.0, v(-0.01, h * 0.78, d * 0.5 + 0.001))); wash(mut m, "root", "paper", st, x, |q, n| if q.y > h * 0.78 { sticker } else { CREAM })
+}
+/// Everything they own, in the order it came off the boat. Nobody has explained the lamp. pivot light -0.44 0.9 -0.14
+pub fn luggage() -> Model {
+    let m = Model { name: "luggage" }; let up = v(0.0, 1.0, 0.0)
+    case_(mut m, turn(up, 6.0, v(0.02, -0.01, 0.0)), 0.66, 0.24, 0.42, 0x8A4A2A, 0x4A2818, 0x2E8A8A); case_(mut m, turn(up, -9.0, v(0.06, 0.236, -0.01)), 0.54, 0.19, 0.36, 0x2F6F78, 0xD8A05A, 0xE8694A); case_(mut m, turn(up, 14.0, v(0.02, 0.432, 0.0)), 0.40, 0.15, 0.28, 0xC8923E, 0x7A3A2A, 0x6E3A66)
+    // one on its end, leaning
+    let l = bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), 1.40); case_(mut m, bloodshot.Transform3D { x: l.x, y: l.y, z: l.z, origin: v(0.56, 0.255, 0.06) }, 0.46, 0.14, 0.34, 0x7A3450, 0xE8C48A, 0xEDA62E)
+    // the rug
+    weave_in(mut m, "root", "cloth", 10u64, 9u64, false, |u, w| { let a = u * TAU; let x = -0.40 + 0.84 * w; v(x, 0.085 + 0.078 * sn(a), 0.345 + 0.078 * cs(a)) }, |i, j, h| if j == 0 || j == 8 { SAFFRON } else if j == 4 { if h == 0 { CREAM } else { CORAL } } else if j % 2 == 1 { if h == 0 { INDIGO } else { CREAM } } else { CORAL })
+    for e in [-1.0f32, 1.0f32] { let x0 = 0.02 + 0.42 * e; weave(mut m, "root", "cloth", 10u64, 3u64, false, |u, w| { let a = -u * TAU * e; let r = 0.078 * (1.0 - w); v(x0 - 0.006 * e * w, 0.085 + r * sn(a), 0.345 + r * cs(a)) }, |i, j, h| if j % 2 == 0 { CREAM } else { 0x9A3A2A }) }
+    // the lamp
+    let lm = mesh(); put(mut lm, lathe([p(0.0, 0.0), p(0.120, 0.0), p(0.124, 0.016), p(0.060, 0.040), p(0.020, 0.052), p(0.013, 0.070), p(0.013, 0.42), p(0.024, 0.44), p(0.024, 0.46), p(0.013, 0.48), p(0.012, 0.98), p(0.024, 1.00), p(0.0, 1.03)], 10u32), at(-0.44, -0.01, -0.14)); coat(mut m, "root", "brass", lm, 0xC89038)
+    weave(mut m, "light", "lantern", 14u64, 4u64, true, |u, w| { let a = u * TAU; let r = 0.190 - 0.095 * w + 0.012 * (1.0 - w) * std.f32.abs(cs(a * 3.5)); v(-0.44 + r * sn(a), 0.90 + 0.235 * w - 0.012 * (1.0 - w) * std.f32.abs(cs(a * 3.5)), -0.14 + r * cs(a)) }, |i, j, h| if j == 0 { CORAL } else if j == 3 { SAFFRON } else if i % 2 == 0 { 0xFFE6B0 } else { 0xFFD890 })
+    let tr = mesh(); pipe(mut tr, [v(-0.44, 1.03, -0.14), v(-0.44, 1.12, -0.14), v(-0.44, 1.165, -0.14)], 0.008, 0.014, 6u64, 1u64); let ch = mesh(); rod(mut ch, v(-0.36, 0.76, -0.06), v(-0.38, 0.92, -0.08), 0.003); coat(mut m, "root", "brass", tr, 0xD8A848); coat(mut m, "root", "brass", ch, 0xD8A848)
+    // and the fish, who is handling this better than anyone
+    let c = v(0.03, 0.585, 0.0)
+    let bw = mesh(); put(mut bw, lathe([p(0.050, 0.0), p(0.092, 0.022), p(0.118, 0.072), p(0.116, 0.115), p(0.090, 0.160), p(0.078, 0.172), p(0.086, 0.184), p(0.080, 0.186), p(0.072, 0.172)], 14u32), at(c.x, c.y, c.z)); coat(mut m, "root", "glass", bw, 0xDDF4F4)
+    let wt = mesh(); put(mut wt, lathe([p(0.0, 0.022), p(0.088, 0.024), p(0.112, 0.072), p(0.110, 0.114), p(0.098, 0.136), p(0.0, 0.136)], 12u32), at(c.x, c.y, c.z)); coat(mut m, "root", "water", wt, 0x7AD0D8)
+    let sd = mesh(); put(mut sd, lathe([p(0.0, 0.006), p(0.062, 0.006), p(0.088, 0.024), p(0.060, 0.036), p(0.0, 0.032)], 10u32), at(c.x, c.y, c.z)); coat(mut m, "root", "sand", sd, 0xF0D8A0)
+    let fz = c.add(v(-0.006, 0.086, 0.030)); weave_in(mut m, "root", "hide", 8u64, 5u64, false, |u, w| { let a = u * TAU; let r = 0.030 * sn(mn(1.0, w * 0.92 + 0.04) * 3.14159); v(fz.x - 0.048 + 0.092 * w, fz.y + r * sn(a), fz.z - r * 0.7 * cs(a)) }, |i, j, h| if j == 3 { 0xFFF0DC } else { 0xFF7A1E })
+    let fn_ = mesh(); for q in [[v(-0.040, 0.0, 0.0), v(-0.088, 0.034, 0.012), v(-0.070, 0.0, 0.0)], [v(-0.040, 0.0, 0.0), v(-0.070, 0.0, 0.0), v(-0.088, -0.032, 0.012)], [v(0.016, 0.024, 0.0), v(-0.022, 0.052, 0.0), v(-0.018, 0.022, 0.0)]] { flat3(mut fn_, fz.add(q[0]), fz.add(q[1]), fz.add(q[2])); flat3(mut fn_, fz.add(q[0]), fz.add(q[2]), fz.add(q[1])) }; coat(mut m, "root", "hide", fn_, 0xFF9A3A)
+    let ey = mesh(); for s in [-1.0f32, 1.0f32] { put(mut ey, bloodshot.Mesh3D.octahedron(0.007), at(fz.x + 0.026, fz.y + 0.008, fz.z + 0.015 * s)) }; coat(mut m, "root", "eye", ey, 0x120A0A)
+    tidy(m)
+}
+/// Wood and one long piece of striped cloth, defeated only by assembly. Feet to the front.
+pub fn deckchair() -> Model {
+    let m = Model { name: "deckchair" }; let f = mesh()
+    for s in [-1.0f32, 1.0f32] {
+        let x = 0.235 * s; strut(mut f, v(x, -0.01, 0.40), v(x, 0.66, -0.42), 0.030, 0.042); strut(mut f, v(x - 0.034 * s, -0.01, -0.36), v(x - 0.034 * s, 0.37, 0.42), 0.030, 0.042); strut(mut f, v(x + 0.012 * s, 0.32, -0.30), v(x + 0.012 * s, 0.335, 0.26), 0.052, 0.022); strut(mut f, v(x + 0.004 * s, 0.22, 0.12), v(x + 0.004 * s, 0.325, 0.12), 0.022, 0.026)
+        strut(mut f, v(x - 0.016 * s, 0.02, -0.34), v(x - 0.016 * s, 0.33, -0.22), 0.024, 0.030)
+    }
+    wash(mut m, "root", "wood", dice(f, 0.22), still(), |q, n| blend(0x9A6236, 0xE0B478, ramp(-0.02, 0.45, q.y + 0.05 * fuzz(q, 21.0))))
+    let r = mesh(); for q in [v(0.0, 0.655, -0.414), v(0.0, 0.365, 0.414), v(0.0, 0.05, 0.33), v(0.0, 0.04, -0.29)] { cone(mut r, v(-0.250, q.y, q.z), v(0.250, q.y, q.z), 0.017, 0.017, 8u64) }; coat(mut m, "root", "wood", r, 0xC89458)
+    let bt = mesh(); for s in [-1.0f32, 1.0f32] { for q in [v(0.252, 0.195, 0.150), v(0.262, 0.330, 0.120)] { put(mut bt, bloodshot.Mesh3D.octahedron(0.013), at(q.x * s, q.y, q.z)) } }; coat(mut m, "root", "brass", bt, 0xE0B050)
+    weave(mut m, "root", "cloth", 9u64, 14u64, true, |u, w| { let k = [v(0.0, 0.385, 0.420), v(0.0, 0.300, 0.340), v(0.0, 0.200, 0.120), v(0.0, 0.215, -0.080), v(0.0, 0.400, -0.260), v(0.0, 0.680, -0.424)]; let q = along(k, w); v((u - 0.5) * 0.420, q.y - 0.018 * sn(u * 3.14159) * sn(w * 3.14159), q.z) }, |i, j, h| if j == 13 || j == 0 { CREAM } else if i % 2 == 0 { CORAL } else if i == 1 || i == 7 { SAFFRON } else { CREAM })
+    // pillow, tied on
+    weave(mut m, "root", "cloth", 10u64, 6u64, false, |u, w| { let a = u * TAU; let e = mx(0.0, sn(w * 3.14159)); let g = if w < 0.01 || w > 0.99 { 0.0 } else { std.f32.pow(e, 0.35) }; let y = 0.058 * g * cs(a); let z = 0.030 * g * sn(a) ; v(-0.150 + 0.300 * w, 0.590 + y * 0.86 + z * 0.5, -0.352 - y * 0.5 + z * 0.86) }, |i, j, h| if j == 0 || j == 5 { SAFFRON } else if h == 0 { TEAL } else { CREAM })
+    tidy(m)
+}
+priv fn lean(q: bloodshot.V3) -> bloodshot.V3 { v(q.x, q.y, q.z + q.y * 0.13) }
+/// The only shade for the first forty million years.
+pub fn umbrella() -> Model {
+    let m = Model { name: "umbrella" }; let k = 0.13f32
+    weave(mut m, "root", "cloth", 32u64, 6u64, true, |u, w| {
+        let a = u * TAU; let r = if w < 0.17 { 1.0 } else { 1.0 - (w - 0.1667) / 0.8333 }; let rib = std.f32.abs(cs(a * 4.0)); let y = 1.42 + 0.46 * (1.0 - r * r) - 0.050 * r * (1.0 - rib) * -1.0; let drop = if w < 0.10 { 0.085 + 0.030 * std.f32.abs(sn(a * 8.0)) } else { 0.0 }
+        let rr = 0.98 * r * (0.93 + 0.07 * rib); lean(v(sn(a) * rr, y - drop, cs(a) * rr))
+    }, |i, j, h| { let g = ((i + 2) / 4) % 2; let c = if g == 0 { CORAL } else { CREAM }; if j == 0 { if g == 0 { CREAM } else { CORAL } } else if j == 2 { if h == 0 { SAFFRON } else { TEAL } } else { shade(c, 0.94 + 0.02 * j.to_f32()) } })
+    let pl = mesh(); cone(mut pl, lean(v(0.0, -0.40, 0.0)), lean(v(0.0, 0.92, 0.0)), 0.026, 0.026, 10u64); cone(mut pl, lean(v(0.0, 0.90, 0.0)), lean(v(0.0, 1.92, 0.0)), 0.020, 0.018, 10u64); wash(mut m, "root", "wood", dice(pl, 0.45), still(), |q, n| blend(0xB07A48, 0xE8C894, ramp(0.0, 1.2, q.y)))
+    let bs = mesh(); cone(mut bs, lean(v(0.0, 0.86, 0.0)), lean(v(0.0, 0.96, 0.0)), 0.034, 0.034, 10u64); put(mut bs, lathe([p(0.0, 0.0), p(0.036, 0.004), p(0.022, 0.030), p(0.030, 0.055), p(0.016, 0.085), p(0.0, 0.110)], 8u32), at(0.0, 1.885, 1.885 * k)); coat(mut m, "root", "brass", bs, 0xE0AC4A)
+    let ri = mesh(); for i in 0..8 { let a = TAU * i.to_f32() / 8.0; strut(mut ri, lean(v(0.02 * sn(a), 1.40, 0.02 * cs(a))), lean(v(0.52 * sn(a), 1.715, 0.52 * cs(a))), 0.010, 0.012) }; coat(mut m, "root", "wood", ri, 0xA87444)
+    // sand heaped round the foot, and one lost sandal
+    let sh = mesh(); put(mut sh, lathe([p(0.31, -0.10), p(0.18, 0.016), p(0.085, 0.060), p(0.0, 0.072)], 12u32), still()); wash(mut m, "root", "sand", bend(sh, 60.0, |q| q.add(v(0.0, 0.010 * fuzz(q, 17.0), 0.0))), still(), |q, n| blend(0xC8A468, 0xF4DEAC, ramp(0.0, 0.06, q.y)))
+    tidy(m)
+}
+
+// ------------------------------------------------------------------ boats
+@derive(Copy)
+pub struct Hull { pub len: f32, pub beam: f32, pub draft: f32, pub free: f32, pub bow: f32, pub aft: f32, pub stern: f32, pub mid: f32, pub full: f32, pub rake: f32, pub round: f32 }
+/// t runs from the stern (0) to the bow (1), s from keel to gunwale; sd is the side.
+priv fn shell_at(h: Hull, t: f32, s: f32, sd: f32, thick: f32) -> bloodshot.V3 {
+    let tt = mx(0.0, mn(1.0, t)); let e = if tt < h.mid { (h.mid - tt) / h.mid } else { (tt - h.mid) / (1.0 - h.mid) }; let pw = std.f32.pow(e, h.full); let w = if tt < h.mid { 1.0 - (1.0 - h.stern) * pw } else { 1.0 - pw }
+    let gun = h.free + (if tt < h.mid { h.aft } else { h.bow }) * e * e; let keel = -h.draft + (if tt < h.mid { h.draft * (1.0 - h.stern) * 0.9 } else { h.draft * 0.8 }) * e * e * e * e
+    let x = mx(0.0, h.beam * 0.5 * w * std.f32.pow(mx(0.0, s), h.round) - thick * mn(1.0, w * 3.0)); let y = keel + (gun - keel) * s + thick * (1.0 - s)
+    let rk = if tt < h.mid { -h.rake * (1.0 - h.stern) } else { h.rake }
+    v(x * sd, y, (tt - 0.5) * h.len + rk * (s - 0.5) * e * e * e - thick * (if tt < h.mid { -1.0 } else { 1.0 }) * e * e * e)
+}
+priv fn hull(mut m: Model, h: Hull, nt: u64, ns: u64, thick: f32, outer: (u64, u64, u64) -> u32, inner: u32) {
+    for sd in [-1.0f32, 1.0f32] {
+        weave(mut m, "root", "paint", nt, ns, false, |u, w| shell_at(h, if sd < 0.0 { u } else { 1.0 - u }, w, sd, 0.0), |i, j, k| outer(if sd < 0.0 { i } else { nt - 1 - i }, j, k))
+        weave(mut m, "root", "wood", nt, 4u64, false, |u, w| shell_at(h, if sd > 0.0 { u } else { 1.0 - u }, (if h.stern > 0.05 { 0.30 + 0.70 * w } else { 0.10 + 0.90 * w }), sd, thick), |i, j, k| shade(inner, 0.62 + 0.10 * j.to_f32() + 0.05 * (i % 2).to_f32()))
+        let r = mesh(); let pts: Vec<bloodshot.V3> = []; for i in 0..9 { pts.push(shell_at(h, i.to_f32() / 8.0, 1.0, sd, thick * 0.5)) }; pipe(mut r, pts.view_of(), thick * 0.95, thick * 0.95, 6u64, 3u64); coat(mut m, "root", "wood", r, 0xC48A50)
+    }
+    if h.stern > 0.05 { let c = mesh(); for a in [0.0f32, 1.0f32] { for i in 0..5 { let s0 = i.to_f32() / 5.0; let s1 = (i + 1).to_f32() / 5.0; let z = thick * a; let q0 = shell_at(h, 0.0, s0, 1.0, 0.0).add(v(0.0, 0.0, z)); let q1 = shell_at(h, 0.0, s1, 1.0, 0.0).add(v(0.0, 0.0, z)); let l0 = v(-q0.x, q0.y, q0.z); let l1 = v(-q1.x, q1.y, q1.z); if a > 0.5 { flat3(mut c, l0, q0, q1); flat3(mut c, l0, q1, l1) } else { flat3(mut c, q0, l0, l1); flat3(mut c, q0, l1, q1) } } }; coat(mut m, "root", "wood", c, 0xA86A3A); let q = shell_at(h, 0.0, 1.0, 1.0, 0.0); let rl = mesh(); box_c(mut rl, v(0.0, q.y + thick * 0.2, q.z + thick * 0.5), v(q.x * 2.0 + thick, thick * 1.5, thick * 2.0), thick * 0.3); coat(mut m, "root", "wood", rl, 0xC48A50) }
+}
+priv fn lash(mut m: Model, node: str, a: bloodshot.V3, axis: bloodshot.V3, r: f32) { let g = mesh(); let u = axis.unit(); for i in 0..3 { let o = a.add(u.mul(0.018 * (i.to_f32() - 1.0))); cone(mut g, o.sub(u.mul(0.0085)), o.add(u.mul(0.0085)), r, r, 8u64) }; coat(mut m, node, "rope", g, 0xD8BC84) }
+/// The outrigger. Waterline at 0. The eye on the bow is so it can see where it is going.
+pub fn canoe() -> Model {
+    let m = Model { name: "canoe" }; let h = Hull { len: 2.7, beam: 0.42, draft: 0.12, free: 0.17, bow: 0.26, aft: 0.20, stern: 0.0, mid: 0.48, full: 2.6, rake: 0.16, round: 0.42 }
+    hull(mut m, h, 18u64, 6u64, 0.022, |i, j, k| if j == 5 { if k == 0 { CREAM } else { CORAL } } else if j == 4 { SAFFRON } else if j == 3 { TEAL } else { shade(0x1A6E78, 0.75 + 0.10 * j.to_f32()) }, 0xB87E4A)
+    for t in [0.0f32, 1.0f32] { let e = shell_at(h, t, 1.0, 1.0, 0.0); let d = if t < 0.5 { -1.0 } else { 1.0 }; let c = mesh(); pipe(mut c, [e.add(v(0.0, -0.10, -0.03 * d)), e.add(v(0.0, 0.03, 0.02 * d)), e.add(v(0.0, 0.13, 0.05 * d)), e.add(v(0.0, 0.19, 0.0)), e.add(v(0.0, 0.16, -0.045 * d)), e.add(v(0.0, 0.125, -0.02 * d))], 0.034, 0.014, 7u64, 4u64); wash(mut m, "root", "wood", c, still(), |q, n| blend(0x8A5228, 0xE0A860, ramp(0.35, 0.62, q.y))) }
+    // outrigger
+    let fl = mesh(); pipe(mut fl, [v(0.78, 0.09, -0.86), v(0.78, 0.0, -0.66), v(0.78, -0.02, 0.0), v(0.78, 0.0, 0.70), v(0.78, 0.13, 0.96)], 0.056, 0.040, 8u64, 4u64); wash(mut m, "root", "wood", fl, still(), |q, n| if std.f32.abs(q.z) > 0.62 { CORAL } else { blend(0xB07A48, 0xE8C894, ramp(-0.05, 0.05, q.y)) })
+    let fe = mesh(); put(mut fe, bloodshot.Mesh3D.icosphere(0.057, 1u32), at(0.78, 0.09, -0.86)); put(mut fe, bloodshot.Mesh3D.icosphere(0.042, 1u32), at(0.78, 0.13, 0.96)); coat(mut m, "root", "wood", fe, SAFFRON)
+    for z in [-0.42f32, 0.46f32] { let a = mesh(); pipe(mut a, [v(-0.27, 0.225, z), v(0.10, 0.240, z), v(0.50, 0.215, z), v(0.72, 0.115, z), v(0.785, 0.035, z)], 0.022, 0.018, 7u64, 3u64); coat(mut m, "root", "wood", a, 0xD0A064); lash(mut m, "root", v(0.205, 0.236, z), v(1.0, 0.0, 0.0), 0.034); lash(mut m, "root", v(-0.205, 0.230, z), v(1.0, 0.0, 0.0), 0.034); lash(mut m, "root", v(0.78, -0.01, z), v(0.0, 0.0, 1.0), 0.064) }
+    let th = mesh(); for z in [-0.72f32, -0.12f32, 0.18f32, 0.78f32] { let w = if std.f32.abs(z) > 0.6 { 0.235 } else { 0.38 }; box_c(mut th, v(0.0, 0.140, z), v(w, 0.022, 0.11), 0.006) }; wash(mut m, "root", "wood", th, still(), |q, n| 0xD8A868)
+    // paddle, a folded blanket and a net float
+    let pd = mesh(); cone(mut pd, v(0.06, 0.175, -0.62), v(-0.02, 0.195, 0.42), 0.014, 0.012, 7u64); let bd = mesh(); put(mut bd, slab(soft([pt(-0.030, 0.0), pt(0.030, 0.0), pt(0.066, 0.16), pt(0.0, 0.30), pt(-0.066, 0.16)], 0.03).view_of(), 0.014, 0.004), bloodshot.Transform3D { x: v(0.997, 0.0, 0.077), y: v(-0.077, 0.02, 0.997), z: v(0.0, -1.0, 0.02), origin: v(-0.02, 0.195, 0.40) }); coat(mut m, "root", "wood", pd, 0xE0B070); wash(mut m, "root", "paint", bd, still(), |q, n| if q.z > 0.56 { CORAL } else { CREAM })
+    weave_in(mut m, "root", "cloth", 8u64, 5u64, false, |u, w| { let a = u * TAU; v(-0.12 + 0.24 * w, 0.200 + 0.046 * sn(a), -0.72 + 0.060 * cs(a)) }, |i, j, h| if j % 2 == 0 { PLUM } else if h == 0 { SAFFRON } else { CREAM })
+    for e in [-1.0f32, 1.0f32] { weave(mut m, "root", "cloth", 8u64, 1u64, false, |u, w| { let a = -u * TAU * e; let k = 1.0 - w; v(0.12 * e, 0.200 + 0.046 * k * sn(a), -0.72 + 0.060 * k * cs(a)) }, |i, j, h| shade(SAFFRON, 0.8)) }
+    for s in [-1.0f32, 1.0f32] { let q = shell_at(h, 0.90, 0.62, s, 0.0); let n = shell_at(h, 0.90, 0.62, s, -0.012); weave_in(mut m, "root", "paint", 12u64, 3u64, false, |u, w| { let a = u * TAU * s; let r = 0.052 * (1.0 - w); let z = r * cs(a); let y = r * sn(a) * 0.80; let g = shell_at(h, 0.90 + z / 2.7, 0.62 + y / 0.45, s, -0.007); v(g.x, g.y, g.z) }, |i, j, k| if j == 0 { 0xFFF6E0 } else if j == 1 { 0x1A2A3A } else { 0x0E1218 }) }
+    tidy(m)
+}
+priv fn claw(u: f32, w: f32) -> bloodshot.V3 { let a = v(0.0, 0.58 + 0.10 * u, 0.13 - 1.26 * u); let b = v(0.0, 2.22 - 0.42 * u * u, 0.13 - 0.86 * u); let q = a.mul(1.0 - w).add(b.mul(w)); let hol = 0.10 * sn(w * 3.14159) * u * u; v(0.16 * sn(mn(1.0, mx(0.0, u)) * 3.0) * sn(mx(0.0, mn(1.0, w)) * 3.0) + 0.02, q.y, q.z + hol) }
+/// A fishing boat with a patched sail. pivot sail 0 0.55 0.18 (turns about the mast, local Y). Waterline at 0.
+pub fn boat() -> Model {
+    let m = Model { name: "boat" }; let h = Hull { len: 3.3, beam: 1.22, draft: 0.30, free: 0.34, bow: 0.36, aft: 0.14, stern: 0.66, mid: 0.42, full: 2.3, rake: 0.22, round: 0.40 }
+    hull(mut m, h, 18u64, 7u64, 0.034, |i, j, k| if j <= 2 { shade(0xA83A2C, 0.84 + 0.08 * j.to_f32()) } else if j == 3 { CREAM } else if j == 6 { SAFFRON } else { shade(0x2A6FA0, 0.92 + 0.05 * j.to_f32() * 0.5 + 0.05 * (i % 2).to_f32()) }, 0xB8844E)
+    // deck boards
+    weave_in(mut m, "root", "wood", 8u64, 12u64, false, |u, w| { let t = 0.02 + 0.93 * w; let q = shell_at(h, t, 0.66, 1.0, 0.03); v(q.x * (2.0 * u - 1.0), 0.155 + 0.16 * mx(0.0, t - 0.62) , -(q.z) * -1.0) }, |i, j, k| shade(0xC89A60, if i % 2 == 0 { 1.0 } else { 0.84 }))
+    // foredeck, thwarts, rudder, stem post
+    let g = mesh(); for z in [-0.92f32, -0.30f32] { box_c(mut g, v(0.0, 0.300, z), v(1.02, 0.030, 0.19), 0.008) }; box_c(mut g, v(0.0, 0.330, 0.18), v(1.04, 0.040, 0.17), 0.008); wash(mut m, "root", "wood", g, still(), |q, n| shade(0xD8AA6A, 0.92 + 0.1 * n.y))
+    let sp = mesh(); let e = shell_at(h, 1.0, 1.0, 1.0, 0.0); pipe(mut sp, [v(0.0, -0.10, e.z - 0.22), v(0.0, 0.25, e.z - 0.10), v(0.0, e.y, e.z), v(0.0, e.y + 0.14, e.z + 0.05), v(0.0, e.y + 0.21, e.z + 0.01), v(0.0, e.y + 0.18, e.z - 0.05)], 0.036, 0.024, 7u64, 4u64); wash(mut m, "root", "wood", sp, still(), |q, n| if q.y > 0.72 { SAFFRON } else { 0x9A5E34 })
+    let rd = mesh(); box_c(mut rd, v(0.0, 0.02, -1.70), v(0.034, 0.66, 0.17), 0.008); strut(mut rd, v(0.0, 0.40, -1.70), v(0.06, 0.52, -1.16), 0.034, 0.030); wash(mut m, "root", "wood", rd, still(), |q, n| if q.y < 0.0 { 0xA83A2C } else { 0xB87A44 })
+    // mast and rigging
+    let ms = mesh(); cone(mut ms, v(0.0, 0.15, 0.18), v(0.0, 2.42, 0.18), 0.044, 0.026, 10u64); put(mut ms, bloodshot.Mesh3D.icosphere(0.044, 1u32), at(0.0, 2.44, 0.18)); wash(mut m, "root", "wood", dice(ms, 0.8), still(), |q, n| if q.y > 2.36 { CORAL } else if q.y > 2.0 { CREAM } else { blend(0x9A6236, 0xDDB27A, ramp(0.2, 2.0, q.y)) })
+    let ry = mesh(); for s in [-1.0f32, 1.0f32] { let a = shell_at(h, 0.50, 1.0, s, 0.0); ry.push_cable(v(0.0, 2.34, 0.18), a, bloodshot.CableOptions { sag: 0.02, radius: 0.0075, steps: 3u64, segments: 4u64 }) }; ry.push_cable(v(0.0, 2.36, 0.18), v(0.0, e.y + 0.10, e.z), bloodshot.CableOptions { sag: 0.04, radius: 0.0075, steps: 4u64, segments: 4u64 }); coat(mut m, "root", "rope", ry, 0xC8AC78)
+    // the sail: a crab claw of woven strips on two spars, and one honest patch
+    weave(mut m, "sail", "cloth", 9u64, 12u64, true, |u, w| claw(u, w), |i, j, k| if j == 0 || j == 11 { CORAL } else if j == 3 || j == 8 { if k == 0 { INDIGO } else { CREAM } } else if j == 5 || j == 6 { if i >= 3 && i <= 5 { SAFFRON } else { 0xF0DDB4 } } else if i == 7 && j == 9 { TEAL } else { shade(0xF6E8C8, if j % 2 == 0 { 1.0 } else { 0.93 }) })
+    let sb = mesh(); pipe(mut sb, [v(0.02, 0.57, 0.22), v(0.02, 0.62, -0.50), v(0.02, 0.68, -1.20)], 0.024, 0.018, 7u64, 3u64); pipe(mut sb, [v(0.02, 2.26, 0.26), v(0.02, 2.12, -0.32), v(0.02, 1.80, -0.80)], 0.021, 0.016, 7u64, 4u64); coat(mut m, "sail", "wood", sb, 0xC08A50); lash(mut m, "sail", v(0.008, 0.585, 0.17), v(0.0, 1.0, 0.0), 0.054); lash(mut m, "sail", v(0.008, 2.23, 0.17), v(0.0, 1.0, 0.0), 0.042)
+    // cargo: a basket of catch, a lobster pot, floats on the rail, a coil
+    let bk = mesh(); put(mut bk, lathe([p(0.0, 0.0), p(0.120, 0.0), p(0.155, 0.15), p(0.166, 0.165), p(0.150, 0.168), p(0.130, 0.110), p(0.0, 0.100)], 12u32), at(0.24, 0.155, -0.60)); wash(mut m, "root", "thatch", bk, still(), |q, n| shade(0xC89A54, 0.80 + 0.22 * sn(q.y * 110.0) + 0.1))
+    for i in 0..5 { let a = 1.3 * i.to_f32(); let c = v(0.24 + 0.055 * sn(a), 0.285 + 0.012 * i.to_f32(), -0.60 + 0.055 * cs(a)); let d = v(cs(a * 1.7), 0.25, sn(a * 1.7)).unit(); let o = v(0.0, 1.0, 0.0).cross(d).unit(); weave_in(mut m, "root", "hide", 6u64, 4u64, false, |u, w| { let r = 0.034 * sn(mn(0.88, w * 0.92 + 0.05) * 3.14159) + (if w > 0.95 { 0.022 } else { 0.0 }); let g = u * TAU; c.add(d.mul(0.21 * (w - 0.5))).add(o.mul(if w > 0.95 { 0.0 } else { -r * 0.55 * cs(g) })).add(v(0.0, r * sn(g), 0.0)) }, |i, j, k| if k == 0 { 0x8FB8C8 } else { 0xE4EEF0 }) }
+    for i in 0..5 { let t = 0.16 + 0.085 * i.to_f32(); let q = shell_at(h, t, 0.86, -1.0, -0.055); let b = mesh(); put(mut b, bloodshot.Mesh3D.icosphere(0.062, 1u32), at(q.x, q.y, q.z)); coat(mut m, "root", "paint", b, [CORAL, CREAM, SAFFRON, CORAL, TEAL][i]) }
+    let cl = mesh(); for i in 0..3 { put(mut cl, bloodshot.mesh_torus(0.095 - 0.010 * i.to_f32(), 0.018, 12u64, 5u64), at(-0.26, 0.175 + 0.030 * i.to_f32(), -0.60)) }; coat(mut m, "root", "rope", cl, 0xD8BC84)
+    tidy(m)
+}
+/// The ferry. She has one funnel and no doubts. pivot flag 0 1.2 -2.86 (flies toward -Z), light 0 2.72 0.66. Waterline at 0.
+pub fn ferry() -> Model {
+    let m = Model { name: "ferry" }; let h = Hull { len: 6.0, beam: 2.0, draft: 0.45, free: 0.55, bow: 0.42, aft: 0.12, stern: 0.72, mid: 0.42, full: 2.9, rake: 0.26, round: 0.30 }
+    hull(mut m, h, 24u64, 8u64, 0.05, |i, j, k| if j <= 2 { shade(0xA8382A, 0.82 + 0.08 * j.to_f32()) } else if j == 3 { CREAM } else if j == 6 { SAFFRON } else { shade(0x1C5B7A, 0.94 + 0.05 * (i % 2).to_f32()) }, 0xD8C8A8)
+    let deck = 0.44f32
+    weave_in(mut m, "root", "wood", 10u64, 14u64, false, |u, w| { let q = shell_at(h, 0.01 + 0.96 * w, 0.90, 1.0, 0.04); v(q.x * (2.0 * u - 1.0), deck + 0.22 * mx(0.0, w - 0.65), q.z) }, |i, j, k| shade(0xC89A64, if i % 2 == 0 { 1.0 } else { 0.86 }))
+    // saloon, upper deck, wheelhouse
+    let c = mesh(); bar(mut c, v(-0.68, deck - 0.02, -1.75), v(0.68, deck + 0.72, 1.05), 0.05); bar(mut c, v(-0.48, 1.22, 0.05), v(0.48, 1.86, 0.88), 0.05); wash(mut m, "root", "paint", dice(c, 0.7), still(), |q, n| blend(0xD8CCB0, 0xFFF8E8, ramp(0.40, 1.1, q.y)))
+    let rf = mesh(); bar(mut rf, v(-0.80, deck + 0.70, -1.90), v(0.80, deck + 0.78, 1.20), 0.025); bar(mut rf, v(-0.58, 1.84, -0.06), v(0.58, 1.91, 1.02), 0.025); coat(mut m, "root", "paint", rf, 0xE8694A)
+    let bn = mesh(); bar(mut bn, v(-0.695, deck, -1.765), v(0.695, deck + 0.13, 1.065), 0.012); bar(mut bn, v(-0.494, 1.215, 0.036), v(0.494, 1.33, 0.894), 0.012); coat(mut m, "root", "paint", bn, TEAL)
+    // windows with brass rims
+    let fr = mesh(); let gl = mesh()
+    for s in [-1.0f32, 1.0f32] { for i in 0..5 { let z = -1.42 + 0.53 * i.to_f32(); let ring = mesh(); put(mut ring, bloodshot.mesh_torus(0.118, 0.020, 14u64, 5u64), turn(v(0.0, 0.0, 1.0), 90.0, v(0.682 * s, 0.86, z))); put(mut fr, ring, still()); put(mut gl, bloodshot.Mesh3D.disc(0.118, 14u64), turn(v(0.0, 0.0, 1.0), -90.0 * s, v(0.688 * s, 0.86, z))) }; bar(mut fr, v(0.478 * s - 0.012, 1.43, 0.16), v(0.478 * s + 0.012, 1.76, 0.78), 0.006); box_c(mut gl, v(0.486 * s, 1.595, 0.47), v(0.014, 0.26, 0.55), 0.0) }
+    for i in 0..3 { let x = -0.30 + 0.30 * i.to_f32(); box_c(mut fr, v(x, 1.60, 0.880), v(0.275, 0.33, 0.024), 0.006); box_c(mut gl, v(x, 1.60, 0.888), v(0.220, 0.265, 0.016), 0.0) }
+    coat(mut m, "root", "brass", fr, 0xD8A84A); coat(mut m, "root", "lantern", gl, 0xFFDE9A)
+    // doors fore and aft
+    let dr = mesh(); for z in [-1.755f32, 1.056f32] { box_c(mut dr, v(0.0, deck + 0.30, z), v(0.30, 0.56, 0.03), 0.010) }; box_c(mut dr, v(-0.486, 1.50, 0.10), v(0.02, 0.0, 0.0), 0.0); coat(mut m, "root", "wood", dr, 0x9A5C34); let kn = mesh(); for z in [-1.78f32, 1.08f32] { put(mut kn, bloodshot.Mesh3D.octahedron(0.020), at(0.10, deck + 0.30, z)) }; coat(mut m, "root", "brass", kn, 0xE0B050)
+    // the funnel, of which everyone is very proud
+    weave(mut m, "root", "paint", 16u64, 9u64, false, |u, w| { let a = u * TAU; let k = [v(0.30, 1.20, 0.0), v(0.275, 1.30, 0.0), v(0.270, 1.50, 0.0), v(0.268, 1.64, 0.0), v(0.266, 1.78, 0.0), v(0.264, 1.92, 0.0), v(0.262, 2.06, 0.0), v(0.292, 2.10, 0.0), v(0.292, 2.20, 0.0), v(0.215, 2.20, 0.0)]; let j = (w * 9.0 + 0.001).to_u64(); let jj = if j > 8 { 8u64 } else { j }; let t = mx(0.0, w * 9.0 - jj.to_f32()); let q = k[jj].mul(1.0 - t).add(k[jj + 1].mul(t)); v(sn(a) * q.x * 0.86, q.y, -0.72 + cs(a) * q.x * 1.1 - 0.18 * (q.y - 1.2)) }, |i, j, k| if j >= 6 { 0x22262E } else if j == 0 { TEAL } else if j == 3 { if k == 0 { CREAM } else { INDIGO } } else if j == 4 { if k == 0 { INDIGO } else { CREAM } } else { CORAL })
+    weave(mut m, "root", "metal", 12u64, 1u64, false, |u, w| { let a = u * TAU; let r = 0.225 * (1.0 - w); v(sn(a) * r * 0.86, 2.196, -0.90 + cs(a) * r * 1.1) }, |i, j, k| 0x0C0C10)
+    let wh = mesh(); cone(mut wh, v(0.0, 1.95, -0.50), v(0.0, 2.24, -0.55), 0.024, 0.024, 7u64); cone(mut wh, v(0.0, 2.22, -0.545), v(0.0, 2.30, -0.56), 0.030, 0.050, 8u64); coat(mut m, "root", "brass", wh, 0xE8B850)
+    // life rings and rails
+    for s in [-1.0f32, 1.0f32] { for z in [-0.10f32, -1.05f32] { let q = v(0.80 * s, 1.36, z - 0.35); weave_in(mut m, "root", "paint", 16u64, 5u64, false, |u, w| { let a = u * TAU * s; let b = w * TAU; let r = 0.125 - 0.036 * cs(b); v(q.x + 0.036 * sn(b) * s, q.y + r * sn(a), q.z - r * cs(a) * -1.0 * -1.0) }, |i, j, k| if (i / 2) % 2 == 0 { CORAL } else { 0xFFF8EA }) } }
+    let rl = mesh(); let post = mesh()
+    for s in [-1.0f32, 1.0f32] {
+        for y in [0.20f32, 0.34f32] { let pts: Vec<bloodshot.V3> = []; for i in 0..8 { let t = 0.02 + 0.955 * i.to_f32() / 7.0; let q = shell_at(h, t, 1.0, s, 0.05); pts.push(v(q.x, q.y + y, q.z)) }; pipe(mut rl, pts.view_of(), 0.0135, 0.0135, 5u64, 2u64) }
+        for i in 0..12 { let t = 0.02 + 0.955 * i.to_f32() / 11.0; let q = shell_at(h, t, 1.0, s, 0.05); cone(mut post, v(q.x, q.y, q.z), v(q.x, q.y + 0.35, q.z), 0.014, 0.012, 5u64) }
+        for i in 0..6 { let z = -1.80 + 0.36 * i.to_f32(); cone(mut post, v(0.75 * s, 1.21, z), v(0.75 * s, 1.52, z), 0.012, 0.012, 5u64) }; cone(mut rl, v(0.75 * s, 1.52, -1.82), v(0.75 * s, 1.52, 0.02), 0.0135, 0.0135, 5u64); cone(mut rl, v(0.75 * s, 1.37, -1.82), v(0.75 * s, 1.37, 0.02), 0.010, 0.010, 5u64)
+    }
+    cone(mut rl, v(-0.75, 1.52, -1.80), v(0.75, 1.52, -1.80), 0.0135, 0.0135, 5u64); coat(mut m, "root", "metal", rl, 0xF4EEDC); coat(mut m, "root", "metal", post, 0xE8E0CC)
+    // benches on the top deck, crates and a potted palm on the foredeck
+    let be = mesh(); for z in [-1.62f32, -1.28f32] { bar(mut be, v(-0.50, 1.36, z - 0.09), v(0.50, 1.39, z + 0.09), 0.008); bar(mut be, v(-0.50, 1.40, z - 0.12), v(0.50, 1.56, z - 0.095), 0.008); for x in [-0.44f32, 0.42f32] { bar(mut be, v(x, 1.21, z - 0.07), v(x + 0.03, 1.37, z + 0.07), 0.0) } }; bar(mut be, v(-0.42, 0.44, 1.42), v(-0.06, 0.74, 1.76), 0.018); bar(mut be, v(0.10, 0.44, 1.36), v(0.38, 0.66, 1.66), 0.018); bar(mut be, v(-0.36, 0.735, 1.46), v(-0.14, 0.92, 1.70), 0.016); wash(mut m, "root", "wood", be, still(), |q, n| shade(if q.z > 1.0 && q.y > 0.735 { 0x4E8A84 } else { 0xC48C50 }, 0.86 + 0.14 * n.y))
+    // mast and lantern, flagstaff and flag
+    let mt = mesh(); cone(mut mt, v(0.0, 1.90, 0.62), v(0.0, 2.92, 0.60), 0.032, 0.018, 8u64); strut(mut mt, v(-0.26, 2.46, 0.61), v(0.26, 2.46, 0.61), 0.022, 0.022); cone(mut mt, v(0.0, 0.60, -2.72), v(0.0, 1.62, -2.92), 0.022, 0.014, 7u64); coat(mut m, "root", "wood", mt, 0xD0A060); let tp = mesh(); put(mut tp, bloodshot.Mesh3D.icosphere(0.034, 1u32), at(0.0, 1.64, -2.925)); put(mut tp, bloodshot.Mesh3D.icosphere(0.036, 1u32), at(0.0, 2.94, 0.60)); coat(mut m, "root", "brass", tp, 0xE8B850)
+    let lt = mesh(); put(mut lt, lathe([p(0.0, 0.0), p(0.052, 0.004), p(0.066, 0.060), p(0.052, 0.116), p(0.0, 0.122)], 10u32), at(0.0, 2.66, 0.66)); coat(mut m, "light", "lantern", lt, 0xFFD070)
+    weave(mut m, "flag", "cloth", 9u64, 6u64, true, |u, w| { let k = 0.40 + 0.0 * u; v(0.055 * sn(u * 7.0) * u, 1.20 + k * w - 0.05 * u * u, -2.86 - 0.08 * w - 0.60 * u) }, |i, j, k| if j == 0 || j == 5 { SAFFRON } else if (j == 2 || j == 3) && i >= 3 && i <= 5 { CREAM } else { INDIGO })
+    // bunting from the mast to the bow
+    let a = v(0.0, 2.84, 0.60); let b = v(0.0, 1.05, 2.98); let ln = mesh(); ln.push_cable(a, b, bloodshot.CableOptions { sag: 0.22, radius: 0.008, steps: 10u64, segments: 4u64 }); coat(mut m, "root", "rope", ln, 0xE8D8B0)
+    for i in 0..9 { let t = (i.to_f32() + 0.7) / 9.6; let q = a.mul(1.0 - t).add(b.mul(t)).sub(v(0.0, 0.22 * 4.0 * t * (1.0 - t), 0.0)); let d = b.sub(a).unit().mul(0.075); let g = mesh(); let lo = q.add(v(0.02, -0.17, 0.0)); flat3(mut g, q.sub(d), q.add(d), lo); flat3(mut g, q.add(d), q.sub(d), lo); coat(mut m, "root", "cloth", g, [CORAL, CREAM, SAFFRON, TEAL, CREAM, CORAL, INDIGO, SAFFRON, CREAM][i]) }
+    // tyres, as fenders
+    let ty = mesh(); for s in [-1.0f32, 1.0f32] { for t in [0.22f32, 0.42f32, 0.62f32] { let q = shell_at(h, t, 0.80, s, -0.045); put(mut ty, bloodshot.mesh_torus(0.105, 0.042, 12u64, 6u64), turn(v(0.0, 0.0, 1.0), 90.0, q)) } }; coat(mut m, "root", "hide", ty, 0x2E2C30)
+    tidy(m)
+}
+/// Eight logs, some rope, and an opinion. pivot flag 0.02 1.18 -0.42
+pub fn raft() -> Model {
+    let m = Model { name: "raft" }
+    for i in 0..8 {
+        let x = -0.70 + 0.20 * i.to_f32(); let r = 0.094 + 0.014 * rnd(i); let l = 0.86 + 0.13 * rnd(i + 20); let l2 = 0.86 + 0.13 * rnd(i + 40); let g = mesh(); pipe(mut g, [v(x, 0.02, -l), v(x + 0.010 * sn(i.to_f32()), 0.028, -0.3), v(x - 0.010, 0.022, 0.3), v(x, 0.02, l2)], r, r * 0.94, 9u64, 2u64); wash(mut m, "root", "bark", g, still(), |q, n| blend(0x6A4A32, 0xB08A60, ramp(-0.6, 0.9, n.y)))
+        for e in [-1.0f32, 1.0f32] { let z = if e < 0.0 { -l - 0.002 } else { l2 + 0.002 }; let rr = if e < 0.0 { r } else { r * 0.94 }; weave(mut m, "root", "wood", 9u64, 3u64, false, |u, w| { let a = u * TAU * -e; let k = rr * (1.0 - w) * 0.97; v(x - k * cs(a) * 1.0, 0.02 + k * sn(a), z + 0.006 * e * w) }, |i, j, k| if j == 0 { 0xA87848 } else if j == 1 { 0xE8C088 } else { 0xC89458 }) }
+    }
+    let cr = mesh(); for z in [-0.58f32, 0.60f32] { pipe(mut cr, [v(-0.84, 0.145, z), v(0.0, 0.155, z + 0.015), v(0.84, 0.142, z)], 0.046, 0.042, 8u64, 2u64) }; wash(mut m, "root", "bark", cr, still(), |q, n| blend(0x7A5638, 0xC49E70, ramp(-0.3, 0.9, n.y))); for z in [-0.58f32, 0.60f32] { for i in 0..5 { lash(mut m, "root", v(-0.70 + 0.35 * i.to_f32(), 0.148, z), v(1.0, 0.0, 0.0), 0.053) } }
+    let ms = mesh(); pipe(mut ms, [v(0.0, 0.05, -0.42), v(0.025, 0.65, -0.42), v(0.0, 1.30, -0.42)], 0.034, 0.024, 7u64, 3u64); strut(mut ms, v(-0.02, 1.16, -0.415), v(0.72, 1.20, -0.415), 0.022, 0.022); coat(mut m, "root", "wood", ms, 0xC08E58); lash(mut m, "root", v(0.008, 1.165, -0.42), v(0.0, 1.0, 0.0), 0.036)
+    weave(mut m, "flag", "cloth", 9u64, 8u64, true, |u, w| v(0.06 + 0.60 * u, 1.175 + 0.034 * u - 0.60 * (1.0 - w) + 0.03 * sn(u * 6.0) * (1.0 - w), -0.415 + 0.06 * sn(u * 5.0 + 1.0) * (1.0 - w)), |i, j, k| if j == 0 { CREAM } else if j == 2 || j == 5 { if k == 0 { SAFFRON } else { CORAL } } else if i % 2 == 0 { CORAL } else { CREAM })
+    // a barrel, a crate with a pineapple in it, a bucket
+    let br = mesh(); put(mut br, lathe([p(0.0, 0.0), p(0.135, 0.0), p(0.160, 0.10), p(0.168, 0.19), p(0.160, 0.28), p(0.135, 0.38), p(0.120, 0.38), p(0.118, 0.365), p(0.0, 0.365)], 12u32), at(-0.44, 0.115, -0.22)); wash(mut m, "root", "wood", br, still(), |q, n| shade(0xB07A46, 0.84 + 0.16 * sn(std.f32.atan2(q.x + 0.44, q.z + 0.22) * 6.0) + 0.1 * n.y)); let ho = mesh(); for y in [0.08f32, 0.29f32] { put(mut ho, lathe([p(0.150, y - 0.016), p(0.1665, y - 0.014), p(0.1665, y + 0.014), p(0.150, y + 0.016)], 12u32), at(-0.44, 0.115, -0.22)) }; coat(mut m, "root", "metal", ho, 0x7A7E84)
+    let ct = mesh(); for y in [0.05f32, 0.14f32, 0.23f32] { for s in [-1.0f32, 1.0f32] { box_c(mut ct, v(0.40, 0.125 + y, 0.10 + 0.165 * s), v(0.36, 0.070, 0.018), 0.0); box_c(mut ct, v(0.40 + 0.175 * s, 0.125 + y, 0.10), v(0.018, 0.070, 0.33), 0.0) } }; for a in [-1.0f32, 1.0f32] { for b in [-1.0f32, 1.0f32] { box_c(mut ct, v(0.40 + 0.155 * a, 0.265, 0.10 + 0.145 * b), v(0.035, 0.29, 0.035), 0.004) } }; box_c(mut ct, v(0.40, 0.28, 0.10), v(0.32, 0.02, 0.29), 0.0); wash(mut m, "root", "wood", ct, still(), |q, n| shade(0xD8AA6C, 0.82 + 0.14 * n.y + 0.10 * rnd((q.y * 11.0 + 5.0).to_u64())))
+    let fr = mesh(); for q in [v(0.32, 0.345, 0.04), v(0.46, 0.345, 0.06), v(0.38, 0.350, 0.17), v(0.50, 0.340, 0.18)] { put(mut fr, bloodshot.Mesh3D.icosphere(0.068, 1u32), at(q.x, q.y, q.z)) }; wash(mut m, "root", "fruit", fr, still(), |q, n| blend(0xE0582A, 0xFFC04A, ramp(0.32, 0.41, q.y + 0.03 * fuzz(q, 25.0))))
+    tidy(m)
+}
+/// Three towels drying. The fourth has been claimed.
+pub fn towel_rack() -> Model {
+    let m = Model { name: "towel_rack" }; let f = mesh()
+    for s in [-1.0f32, 1.0f32] { let x = 0.60 * s; pipe(mut f, [v(x, -0.35, 0.20), v(x, 0.30, 0.10), v(x - 0.01 * s, 0.98, -0.035)], 0.030, 0.024, 7u64, 3u64); pipe(mut f, [v(x + 0.03 * s, -0.35, -0.20), v(x + 0.02 * s, 0.30, -0.10), v(x + 0.02 * s, 0.98, 0.035)], 0.030, 0.024, 7u64, 3u64); cone(mut f, v(x + 0.014 * s, 0.28, -0.13), v(x + 0.014 * s, 0.28, 0.13), 0.018, 0.018, 7u64) }
+    cone(mut f, v(-0.76, 0.930, 0.0), v(0.76, 0.930, 0.0), 0.028, 0.028, 8u64); cone(mut f, v(-0.70, 0.31, 0.105), v(0.70, 0.31, 0.105), 0.020, 0.020, 7u64); wash(mut m, "root", "wood", dice(f, 0.16), still(), |q, n| shade(blend(0x8A7A3E, 0xE4CC82, ramp(-0.1, 0.7, q.y)), 0.92 + 0.12 * sn(q.y * 34.0 + q.x * 30.0)))
+    for s in [-1.0f32, 1.0f32] { lash(mut m, "root", v(0.602 * s, 0.930, 0.0), v(1.0, 0.0, 0.0), 0.046); let k = mesh(); put(mut k, bloodshot.Mesh3D.icosphere(0.036, 1u32), at(0.775 * s, 0.930, 0.0)); coat(mut m, "root", "paint", k, CORAL) }
+    for i in 0..3 {
+        let x0 = -0.525 + 0.36 * i.to_f32(); let wd = [0.31f32, 0.30f32, 0.30f32][i]; let ln = [0.56f32, 0.44f32, 0.62f32][i]; let bk = [0.30f32, 0.46f32, 0.26f32][i]; let ca = [CORAL, TEAL, INDIGO][i]; let cb = [CREAM, CREAM, SAFFRON][i]; let nn = i
+        weave(mut m, "root", "cloth", 6u64, 14u64, true, |u, w| {
+            let r = 0.036; let tot = ln + bk + r * 3.14159; let d = w * tot; let ripple = 0.014 * sn(u * 9.0 + nn.to_f32() * 2.0); let x = x0 + wd * u
+            if d < ln { let g = (ln - d) / ln; v(x + 0.012 * sn(g * 4.0), 0.930 - (ln - d), r + ripple * g + 0.045 * g) } else if d < ln + r * 3.14159 { let a = (d - ln) / r; v(x, 0.930 + r * sn(a), r * cs(a)) } else { let g = (d - ln - r * 3.14159) / bk; v(x, 0.930 - g * bk, -r - ripple * g - 0.03 * g) }
+        }, |i, j, k| if j == 0 || j == 13 { CREAM } else if nn == 0 { if j % 2 == 0 { ca } else { cb } } else if nn == 1 { if j == 1 || j == 3 { SAFFRON } else if j == 2 { if k == 0 { ca } else { cb } } else if i % 2 == 0 { ca } else { shade(ca, 1.25) } } else { if (i + j) % 2 == 0 { ca } else if k == 0 { cb } else { ca } })
+    }
+    // sandals, left where they were stepped out of
+    for s in [-1.0f32, 1.0f32] { let q = v(0.24 + 0.075 * s, 0.012, 0.36 + 0.03 * s); weave(mut m, "root", "hide", 10u64, 3u64, false, |u, w| { let a = u * TAU; let k = if w > 0.7 { 0.0 } else { 1.0 }; let y = if w < 0.2 { -0.02 } else { 0.012 }; v(q.x + 0.036 * k * sn(a), q.y + y, q.z + 0.075 * k * cs(a)) }, |i, j, k| if j == 0 { 0x6A3E24 } else { 0xD8A060 }); let st = mesh(); pipe(mut st, [q.add(v(-0.034, 0.010, 0.0)), q.add(v(-0.012, 0.034, 0.022)), q.add(v(0.0, 0.014, 0.046)), q.add(v(0.012, 0.034, 0.022)), q.add(v(0.034, 0.010, 0.0))], 0.007, 0.007, 5u64, 3u64); coat(mut m, "root", "hide", st, CORAL) }
+    tidy(m)
+}
+
+pub fn folk_all() -> Vec<Model> {
+    let o: Vec<Model> = []
+    o.push(villager1()); o.push(villager2()); o.push(villager3()); o.push(elder()); o.push(child()); o.push(luggage()); o.push(deckchair()); o.push(umbrella()); o.push(canoe()); o.push(boat()); o.push(ferry()); o.push(raft()); o.push(towel_rack())
+    o
+}

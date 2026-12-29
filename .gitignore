@@ -17,3 +17,10 @@ obj/
 __pycache__/
 node_modules/
 .env
+*.gen.csproj
+*.gen.csproj.meta
+Library/
+Temp/
+Logs/
+unity/NuGet.config
+unity/global.json

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Contact sheets of spectrograms, for eyes instead of ears: audio/look.sh out.png file...
+o=$1; shift; t=$(mktemp -d); i=0; for f in "$@"; do n=$(basename "${f%.*}"); ffmpeg -v error -y -i "$f" -lavfi "aformat=channel_layouts=mono,showspectrumpic=s=${W:-420}x${H:-190}:legend=0:scale=log:fscale=log:start=30:stop=16000:drange=90:color=magma,drawtext=text='$n':x=6:y=6:fontsize=15:fontcolor=white" "$t/$(printf %03d $i).png"; i=$((i+1)); done; ffmpeg -v error -y -pattern_type glob -i "$t/*.png" -frames:v 1 -vf "tile=${C:-4}x$(( (i + ${C:-4} - 1) / ${C:-4} )):padding=4:color=gray" "$o"; rm -rf "$t"

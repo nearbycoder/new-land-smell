@@ -1,0 +1,663 @@
+/// The ground under New Land Smell: every tiling surface, noise, wave, crack, foam and particle map, computed here from nothing.
+/// Everything is worked at 1024 on a torus and folded down to 512, so edges are clean and tiles have no seam.
+/// Heights are in tile widths, which makes the slopes, the shade in the hollows and the picture agree with one another.
+namespace bloodshot.nls.surf
+
+priv const N: i32 = 1024i32
+priv const NF: f32 = 1024.0
+priv const M: i32 = 512i32
+priv const TAU: f32 = 6.2831853
+
+// ------------------------------------------------------------------ small tools
+priv fn sn(x: f32) -> f32 { std.f32.sin(x) }
+priv fn cs(x: f32) -> f32 { std.f32.cos(x) }
+priv fn mn(a: f32, b: f32) -> f32 { std.f32.min(a, b) }
+priv fn mx(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
+priv fn ab(a: f32) -> f32 { std.f32.abs(a) }
+priv fn sq(a: f32) -> f32 { std.f32.sqrt(mx(a, 0.0)) }
+priv fn pw(a: f32, b: f32) -> f32 { std.f32.pow(mx(a, 0.0), b) }
+priv fn fl(a: f32) -> f32 { std.f32.floor(a) }
+priv fn fr(a: f32) -> f32 { a - std.f32.floor(a) }
+priv fn cl(a: f32) -> f32 { mx(0.0, mn(1.0, a)) }
+priv fn ramp(a: f32, b: f32, x: f32) -> f32 { let t = cl((x - a) / (b - a)); t * t * (3.0 - 2.0 * t) }
+priv fn lp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn wrap(i: i32) -> u64 { (i & (N - 1i32)).to_u64() }
+priv fn at(x: i32, y: i32) -> u64 { wrap(y) * 1024 + wrap(x) }
+/// A number in 0..1 for the k-th question about the i-th thing.
+priv fn rn(s: u32, i: u64, k: i32) -> f32 { bloodshot.Noise { seed: s }.hash2(i.to_i32(), k + 7i32) }
+/// Smooth lumps, repeating p times over the tile, 0..1 around 0.5. fb2 takes each way on its own.
+priv fn fb2(s: u32, u: f32, v: f32, px: u32, py: u32, o: u32) -> f32 { cl(0.5 + (bloodshot.Noise { seed: s }.fbm2_tile(u, v, bloodshot.TileNoiseOptions { period_x: px, period_y: py, octaves: o }) - 0.5) * 1.5) }
+priv fn fb(s: u32, u: f32, v: f32, p: u32, o: u32) -> f32 { fb2(s, u, v, p, p, o) }
+priv fn va(s: u32, u: f32, v: f32, px: u32, py: u32) -> f32 { bloodshot.Noise { seed: s }.value2_tile(u, v, px, py) }
+
+@derive(Copy)
+priv struct C3 { r: f32 = 0.0, g: f32 = 0.0, b: f32 = 0.0 }
+priv fn lin(x: f32) -> f32 { if x < 0.04045 { x / 12.92 } else { pw((x + 0.055) / 1.055, 2.4) } }
+priv fn srgb(x: f32) -> f32 { if x < 0.0031308 { mx(x, 0.0) * 12.92 } else { 1.055 * pw(x, 0.41666667) - 0.055 } }
+/// A colour picked by eye (sRGB) as light.
+priv fn hx(c: u32) -> C3 { C3 { r: lin(((c >> 16u32) & 255u32).to_f32() / 255.0), g: lin(((c >> 8u32) & 255u32).to_f32() / 255.0), b: lin((c & 255u32).to_f32() / 255.0) } }
+priv fn mixc(a: C3, b: C3, t: f32) -> C3 { let k = cl(t); C3 { r: lp(a.r, b.r, k), g: lp(a.g, b.g, k), b: lp(a.b, b.b, k) } }
+priv fn dim(a: C3, k: f32) -> C3 { C3 { r: a.r * k, g: a.g * k, b: a.b * k } }
+priv fn pick(p: [u32], t: f32) -> C3 { let i = (cl(t) * 0.9999 * p.len.to_f32()).to_u64(); hx(p[i]) }
+
+/// What one point of a surface is.
+@derive(Copy)
+priv struct Px { on: bool = true, h: f32 = 0.0, c: C3 = C3 {}, ro: f32 = 0.8 }
+priv fn none() -> Px { Px { on: false } }
+
+priv struct Cv { h: Vec<f32> = [], r: Vec<f32> = [], g: Vec<f32> = [], b: Vec<f32> = [], ro: Vec<f32> = [] }
+priv fn fill(f: (f32, f32) -> Px) -> Cv {
+    let n = 1024 * 1024
+    let c = Cv { h: Vec.with_capacity<f32>(n), r: Vec.with_capacity<f32>(n), g: Vec.with_capacity<f32>(n), b: Vec.with_capacity<f32>(n), ro: Vec.with_capacity<f32>(n) }
+    for y in 0..1024 { for x in 0..1024 {
+        let p = f((x.to_f32() + 0.5) / NF, (y.to_f32() + 0.5) / NF)
+        c.h.push(p.h); c.r.push(p.c.r); c.g.push(p.c.g); c.b.push(p.c.b); c.ro.push(p.ro)
+    } }
+    c
+}
+priv fn lay(mut c: Cv, i: u64, p: Px) { c.h[i] = p.h; c.r[i] = p.c.r; c.g[i] = p.c.g; c.b[i] = p.c.b; c.ro[i] = p.ro }
+/// Goes over what is there and changes it: |u, v, what was there| what is there now.
+priv fn over(mut c: Cv, f: (f32, f32, Px) -> Px) {
+    for y in 0..1024 { for x in 0..1024 {
+        let i = y * 1024 + x
+        let p = f((x.to_f32() + 0.5) / NF, (y.to_f32() + 0.5) / NF, Px { h: c.h[i], c: C3 { r: c.r[i], g: c.g[i], b: c.b[i] }, ro: c.ro[i] })
+        lay(mut c, i, p)
+    } }
+}
+/// Drops a thing on the tile, over the edge and round again. The higher of the two shows.
+priv fn stamp(mut c: Cv, cx: f32, cy: f32, rad: f32, f: (f32, f32) -> Px) {
+    let x0 = fl((cx - rad) * NF).to_i32(); let x1 = fl((cx + rad) * NF).to_i32() + 1i32
+    let y0 = fl((cy - rad) * NF).to_i32(); let y1 = fl((cy + rad) * NF).to_i32() + 1i32
+    let y = y0
+    while y <= y1 {
+        let x = x0
+        while x <= x1 {
+            let p = f((x.to_f32() + 0.5) / NF - cx, (y.to_f32() + 0.5) / NF - cy)
+            if p.on { let i = at(x, y); if p.h > c.h[i] { lay(mut c, i, p) } }
+            x += 1i32
+        }
+        y += 1i32
+    }
+}
+/// A long thin thing: root at x, y, heading a, bent like a bow. f is asked with s = 0..1 along it and t = -1..1 across it.
+@derive(Copy)
+priv struct Str { x: f32, y: f32, a: f32, len: f32, w: f32, bend: f32 = 0.0 }
+priv fn stroke(mut c: Cv, k: Str, f: (f32, f32) -> Px) {
+    let ca = cs(k.a); let sa = sn(k.a); let bl = k.bend * k.len
+    let ex = k.x + ca * k.len - sa * bl; let ey = k.y + sa * k.len + ca * bl
+    let qx = k.x + ca * k.len * 0.5 - sa * bl * 0.25; let qy = k.y + sa * k.len * 0.5 + ca * bl * 0.25
+    let x0 = fl((mn(k.x, mn(ex, qx)) - k.w) * NF).to_i32() - 2i32; let x1 = fl((mx(k.x, mx(ex, qx)) + k.w) * NF).to_i32() + 2i32
+    let y0 = fl((mn(k.y, mn(ey, qy)) - k.w) * NF).to_i32() - 2i32; let y1 = fl((mx(k.y, mx(ey, qy)) + k.w) * NF).to_i32() + 2i32
+    let y = y0
+    while y <= y1 {
+        let x = x0
+        while x <= x1 {
+            let dx = (x.to_f32() + 0.5) / NF - k.x; let dy = (y.to_f32() + 0.5) / NF - k.y
+            let s = (dx * ca + dy * sa) / k.len
+            if s >= 0.0 && s <= 1.0 {
+                let t = (dy * ca - dx * sa - bl * s * s) / (k.w * sq(1.0 + 4.0 * k.bend * k.bend * s * s))
+                if t > -1.0 && t < 1.0 { let p = f(s, t); if p.on { let i = at(x, y); if p.h > c.h[i] { lay(mut c, i, p) } } }
+            }
+            x += 1i32
+        }
+        y += 1i32
+    }
+}
+
+/// Broken plates: how far to the middle of this one, how far to its nearest crack (in cells), and its number 0..1.
+@derive(Copy)
+priv struct Vo { d: f32 = 0.0, e: f32 = 0.0, id: f32 = 0.0, id2: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0 }
+priv fn vor(s: u32, u: f32, v: f32, px: i32, py: i32, jit: f32) -> Vo {
+    let n = bloodshot.Noise { seed: s }
+    let x = fr(u) * px.to_f32(); let y = fr(v) * py.to_f32()
+    let ix = fl(x).to_i32(); let iy = fl(y).to_i32(); let fx = x - fl(x); let fy = y - fl(y)
+    let best = 1.0e9f32; let bx = 0.0f32; let by = 0.0f32; let hx_ = 0i32; let hy_ = 0i32
+    let hex = jit < 0.0; let ji = ab(jit); let j = -2i32
+    while j <= 2i32 { let i = -2i32; while i <= 2i32 {
+        let wx = (ix + i + px + px) % px; let wy = (iy + j + py + py) % py
+        let off = if hex && wy % 2i32 == 1i32 { 0.5f32 } else { 0.0f32 }; let ox = i.to_f32() + 0.25 + off + (n.hash2(wx, wy) - 0.5) * ji - fx; let oy = j.to_f32() + 0.5 + (n.hash2(wx + 5000i32, wy) - 0.5) * ji - fy
+        let d = ox * ox + oy * oy
+        if d < best { best = d; bx = ox; by = oy; hx_ = wx; hy_ = wy }
+        i += 1i32 }; j += 1i32 }
+    let e = 1.0e9f32; let nx_ = 0i32; let ny_ = 0i32
+    j = -2i32
+    while j <= 2i32 { let i = -2i32; while i <= 2i32 {
+        let wx = (ix + i + px + px) % px; let wy = (iy + j + py + py) % py
+        let off = if hex && wy % 2i32 == 1i32 { 0.5f32 } else { 0.0f32 }; let ox = i.to_f32() + 0.25 + off + (n.hash2(wx, wy) - 0.5) * ji - fx; let oy = j.to_f32() + 0.5 + (n.hash2(wx + 5000i32, wy) - 0.5) * ji - fy
+        let qx = ox - bx; let qy = oy - by; let l = qx * qx + qy * qy
+        if l > 0.00001 { let k = ((ox + bx) * qx + (oy + by) * qy) * 0.5 / std.f32.sqrt(l); if k < e { e = k; nx_ = wx; ny_ = wy } }
+        i += 1i32 }; j += 1i32 }
+    let ia = n.hash2(hx_ + 9000i32, hy_); let ib = n.hash2(nx_ + 9000i32, ny_)
+    Vo { d: std.f32.sqrt(best), e, id: ia, id2: fr(ia * 7.13 + ib * 7.13), x: -bx, y: -by }
+}
+
+// ------------------------------------------------------------------ writing
+priv fn b8(x: f32) -> u8 { (cl(x) * 255.0 + 0.5).to_u8() }
+priv fn put(dir: str, name: str, w: u64, h: u64, px: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } {
+    let o: Vec<u8> = []
+    let t = std.bytes.of_str("P7\nWIDTH ${w}\nHEIGHT ${h}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n")
+    o.push_bytes(t.view_of()); o.push_bytes(px.view_of())
+    let path = "${dir}/${name}.pam"
+    try { std.sys.Fs.write(path, o)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("could not write $path") }
+}
+/// The heights below and above which only a sliver of the tile lies.
+priv fn span(h: Vec<f32>, cut: f32) -> (f32, f32) {
+    let lo = 1.0e9f32; let hi = -1.0e9f32
+    for a in h { lo = mn(lo, a); hi = mx(hi, a) }
+    let w = mx(hi - lo, 1.0e-9); let bin = Vec.filled<u32>(2048, 0u32)
+    for a in h { let i = ((a - lo) / w * 2047.0).to_u64(); bin[i] += 1u32 }
+    let most = cut * h.len().to_f32(); let a = 0.0f32; let i = 0u64
+    while i < 2047 && a + bin[i].to_f32() < most { a += bin[i].to_f32(); i += 1 }
+    let b = 0.0f32; let j = 2047u64
+    while j > 0 && b + bin[j].to_f32() < most { b += bin[j].to_f32(); j -= 1 }
+    (lo + w * i.to_f32() / 2047.0, lo + w * (j.to_f32() + 1.0) / 2047.0)
+}
+priv fn half(a: Vec<f32>) -> Vec<f32> {
+    let o = Vec.with_capacity<f32>(512 * 512)
+    for y in 0..512 { for x in 0..512 { let i = y * 2048 + x * 2; o.push((a[i] + a[i + 1] + a[i + 1024] + a[i + 1025]) * 0.25) } }
+    o
+}
+/// How much sky each point sees: twelve ways round, up to 44 texels out.
+priv fn sky(h: Vec<f32>, gain: f32) -> Vec<f32> {
+    let o = Vec.with_capacity<f32>(512 * 512); let step: [i32; 9] = [1i32, 2i32, 3i32, 5i32, 8i32, 13i32, 20i32, 30i32, 44i32]
+    for y in 0..512 { for x in 0..512 {
+        let h0 = h[y * 512 + x]; let sum = 0.0f32
+        for k in 0..12 {
+            let a = (k.to_f32() + 0.35) * TAU / 12.0; let ca = cs(a); let sa = sn(a); let top = 0.0f32
+            for s in step {
+                let sf = s.to_f32(); let qx = (x.to_i32() + fl(ca * sf + 0.5).to_i32()) & 511i32; let qy = (y.to_i32() + fl(sa * sf + 0.5).to_i32()) & 511i32
+                let t = (h[qy.to_u64() * 512 + qx.to_u64()] - h0) * 512.0 / sf * gain * (1.0 - sf / 60.0)
+                top = mx(top, t)
+            }
+            let q = top / std.f32.sqrt(1.0 + top * top); sum += 0.4 * q + 0.6 * q * q
+        }
+        o.push(1.0 - sum / 12.0)
+    } }
+    o
+}
+/// The two pictures of one surface. relief scales the slopes, dirt is how much of the shade is really there as dust in the hollows.
+priv fn emit(dir: str, name: str, c: Cv, relief: f32, dirt: f32) needs { std.sys.Fs, std.sys.Stdio } {
+    let h = half(c.h); let r = half(c.r); let g = half(c.g); let b = half(c.b); let ro = half(c.ro)
+    let ao = sky(h, relief); let (lo, hi) = span(h, 0.002)
+    let a: Vec<u8> = Vec.with_capacity<u8>(1048576); let n: Vec<u8> = Vec.with_capacity<u8>(1048576)
+    for y in 0..512 { for x in 0..512 {
+        let i = y * 512 + x; let k = lp(1.0, ao[i], dirt)
+        a.push(b8(srgb(r[i] * k))); a.push(b8(srgb(g[i] * k))); a.push(b8(srgb(b[i] * k))); a.push(b8(ro[i]))
+        let X = (x * 2).to_i32(); let Y = (y * 2).to_i32(); let gx = 0.0f32; let gy = 0.0f32
+        for q in 0..4 { let xx = X + (q % 2).to_i32(); let yy = Y + (q / 2).to_i32()
+            gx += c.h[at(xx + 1i32, yy)] - c.h[at(xx - 1i32, yy)]; gy += c.h[at(xx, yy + 1i32)] - c.h[at(xx, yy - 1i32)] }
+        gx *= NF * 0.125 * relief; gy *= NF * 0.125 * relief
+        let l = 1.0 / std.f32.sqrt(1.0 + gx * gx + gy * gy)
+        n.push(b8(0.5 - 0.5 * gx * l)); n.push(b8(0.5 + 0.5 * gy * l)); n.push(b8(ao[i])); n.push(b8((h[i] - lo) / (hi - lo)))
+    } }
+    put(dir, "${name}_a", 512, 512, a); put(dir, "${name}_n", 512, 512, n)
+}
+
+// ------------------------------------------------------------------ lava
+priv fn field(f: (f32, f32) -> f32) -> Vec<f32> { let o = Vec.with_capacity<f32>(1048576); for y in 0..1024 { for x in 0..1024 { o.push(f((x.to_f32() + 0.5) / NF, (y.to_f32() + 0.5) / NF)) } }; o }
+/// Smooth lava: toes of skin that ran over one another and wrinkled into rope as they slowed.
+priv fn pahoehoe() -> Cv {
+    let c = fill(|u, v| { let n = fb(3u32, u, v, 6u32, 6u32); Px { h: -0.03 + n * 0.02, c: mixc(hx(0x141315u32), hx(0x2a2624u32), n), ro: 0.7 } })
+    // the lumps every toe shares, worked out once
+    let f1 = field(|u, v| fb(21u32, u, v, 5u32, 3u32)); let f2 = field(|u, v| fb(22u32, u, v, 5u32, 3u32)); let f3 = field(|u, v| fb(23u32, u, v, 9u32, 3u32)); let f5 = field(|u, v| fb(25u32, u, v, 5u32, 2u32)); let f8 = field(|u, v| fb(28u32, u, v, 90u32, 2u32)); let f9 = field(|u, v| fb(29u32, u, v, 9u32, 3u32)); let f10 = field(|u, v| fb(30u32, u, v, 7u32, 4u32))
+    for i in 0..58 {
+        let gx = (i * 37 % 64 % 8).to_f32(); let gy = (i * 37 % 64 / 8).to_f32()
+        let cx = (gx + rn(11u32, i, 0i32)) / 8.0; let cy = (gy + rn(11u32, i, 1i32)) / 8.0
+        let len = lp(0.14, 0.29, pw(rn(11u32, i, 2i32), 1.4)); let wid = len * lp(0.6, 0.95, rn(11u32, i, 3i32))
+        let ang = 1.35 + (rn(11u32, i, 4i32) - 0.5) * 1.3 + (fb(12u32, cx, cy, 2u32, 2u32) - 0.5) * 2.0; let z = rn(11u32, i, 5i32) * 0.035
+        let ropes = lp(9.0, 14.0, rn(11u32, i, 6i32)) * len / 0.2; let amp = if rn(11u32, i, 7i32) < 0.27 { 0.16f32 } else { lp(0.75, 1.2, rn(11u32, i, 8i32)) }
+        let curl = lp(0.7, 1.7, rn(11u32, i, 9i32)); let skew = (rn(11u32, i, 10i32) - 0.5) * 0.7
+        let ca = cs(ang); let sa = sn(ang); let o = rn(11u32, i, 12i32); let tone = rn(11u32, i, 13i32)
+        stamp(mut c, cx, cy, len * 1.2, |dx, dy| {
+            let j = at(fl((cx + dx) * NF).to_i32(), fl((cy + dy) * NF).to_i32())
+            let w1 = f1[j] - 0.5; let w2 = f2[j] - 0.5
+            let a = (dx * ca + dy * sa) / len + w1 * 0.24; let b = (dy * ca - dx * sa) / wid + w2 * 0.30
+            let d = a * a + b * b
+            if d > 1.0 { return none() }
+            let dome = pw(1.0 - d, 0.42); let q = b + skew * 0.4
+            let ph = a + curl * q * q + skew * b * 0.5
+            let w = ph * ropes * 0.5 + (f3[j] - 0.5) * 1.25 + sn(ph * 5.0 + o * 40.0) * 0.30 + b * (o - 0.5) * 1.6
+            let t = fr(w) * 2.0 - 1.0; let id = va(24u32, fl(w) / 64.0 + 0.5 / 64.0, o, 64u32, 7u32)
+            let rope = sq(1.0 - t * t * 0.985) * lp(0.5, 1.0, id)
+            let calm = ramp(0.0, 0.35, dome) * lp(0.5, 1.0, ramp(0.30, 0.55, f5[j]))
+            let thread = va(26u32, w * 0.25 + 0.5, b * 0.08 + o, 32u32, 9u32) * 0.6 + va(27u32, w * 0.5, b * 0.12 + o, 32u32, 17u32) * 0.4
+            let grit = f8[j]
+            let k = rope * amp * calm
+            let h = z + dome * 0.040 + a * 0.014 + k * 0.0150 + (thread - 0.5) * 0.0034 * calm + (grit - 0.5) * 0.0012
+            let crest = ramp(0.45, 0.95, k + (thread - 0.5) * 0.3)
+            let base = mixc(hx(0x212024u32), hx(0x2f2c2cu32), tone)
+            let col = mixc(mixc(dim(base, 0.75), base, ramp(0.0, 0.5, rope)), hx(0x57565cu32), crest * lp(0.25, 0.7, f9[j]))
+            let rust = ramp(0.6, 0.85, f10[j])
+            Px { h, c: mixc(col, hx(0x4a3527u32), rust * 0.28), ro: lp(0.66, 0.33, crest) + (grit - 0.5) * 0.14 + rust * 0.12 }
+        })
+    }
+    over(mut c, |u, v, p| { let b = vor(31u32, u, v, 120i32, 120i32, 1.0); let where_ = ramp(0.52, 0.68, fb(32u32, u, v, 7u32, 4u32)); let pit = if b.id > 0.55 { ramp(0.06 + 0.42 * (b.id - 0.5), 0.02, b.d) * where_ } else { 0.0f32 }; Px { on: true, h: p.h - pit * 0.004, c: dim(p.c, 1.0 - pit * 0.5), ro: mn(0.95, p.ro + pit * 0.3) } })
+    c
+}
+/// One jagged lump with flat broken faces.
+priv fn lump(mut c: Cv, s: u32, i: u64, cx: f32, cy: f32, r: f32, z: f32, tall: f32, spin: f32, col: C3, ro: f32) {
+    let ax: [f32; 8] = [cs(0.0 + rn(s, i, 20i32) + spin), cs(0.8 + rn(s, i, 21i32) + spin), cs(1.6 + rn(s, i, 22i32) + spin), cs(2.35 + rn(s, i, 23i32) + spin), cs(3.1 + rn(s, i, 24i32) + spin), cs(3.9 + rn(s, i, 25i32) + spin), cs(4.7 + rn(s, i, 26i32) + spin), cs(5.5 + rn(s, i, 27i32) + spin)]
+    let ay: [f32; 8] = [sn(0.0 + rn(s, i, 20i32) + spin), sn(0.8 + rn(s, i, 21i32) + spin), sn(1.6 + rn(s, i, 22i32) + spin), sn(2.35 + rn(s, i, 23i32) + spin), sn(3.1 + rn(s, i, 24i32) + spin), sn(3.9 + rn(s, i, 25i32) + spin), sn(4.7 + rn(s, i, 26i32) + spin), sn(5.5 + rn(s, i, 27i32) + spin)]
+    let sl: [f32; 8] = [lp(0.35, 1.9, rn(s, i, 30i32)), lp(0.35, 1.9, rn(s, i, 31i32)), lp(0.35, 1.9, rn(s, i, 32i32)), lp(0.35, 1.9, rn(s, i, 33i32)), lp(0.35, 1.9, rn(s, i, 34i32)), lp(0.35, 1.9, rn(s, i, 35i32)), lp(0.35, 1.9, rn(s, i, 36i32)), lp(0.35, 1.9, rn(s, i, 37i32))]
+    let o = rn(s, i, 38i32); let tx = (rn(s, i, 39i32) - 0.5) * 0.7; let ty = (rn(s, i, 40i32) - 0.5) * 0.7
+    stamp(mut c, cx, cy, r * 1.15, |dx, dy| {
+        let u = dx + o; let v = dy + o * 5.0
+        let big = fb(41u32, u, v, 22u32, 3u32) - 0.5; let bit = fb(42u32, u, v, 70u32, 3u32) - 0.5
+        let x = dx + big * r * 0.30; let y = dy + bit * r * 0.16
+        let h = r * 0.52 + x * tx + y * ty; let face = 9.0f32
+        for k in 0..8 { let q = (r * lp(0.72, 1.0, fr(sl[k] * 13.7)) - x * ax[k] - y * ay[k]) * sl[k]; if q < h { h = q; face = k.to_f32() } }
+        if h < 0.0 { return none() }
+        let tint = 0.78 + 0.44 * fr(face * 0.37 + o)
+        Px { h: z + h * tall + big * r * 0.12 + bit * r * 0.10, c: dim(col, tint * (0.85 + bit * 0.6 + big * 0.3)), ro: ro + bit * 0.1 }
+    })
+}
+priv const CLINKER: [u32; 7] = [0x2b2928u32, 0x353230u32, 0x3f3b38u32, 0x2e2c2du32, 0x47413du32, 0x383533u32, 0x4c3d35u32]
+/// Rough lava: a rubble of spiny clinker.
+priv fn aa() -> Cv {
+    let c = fill(|u, v| { let n = fb(3u32, u, v, 9u32, 6u32); Px { h: -0.02 + n * 0.03, c: mixc(hx(0x131211u32), hx(0x2b2320u32), n), ro: 0.95 } })
+    for i in 0..3600 {
+        let r = if i < 62 { lp(0.05, 0.095, rn(51u32, i, 2i32)) } else if i < 420 { lp(0.024, 0.048, rn(51u32, i, 2i32)) } else if i < 1500 { lp(0.012, 0.024, rn(51u32, i, 2i32)) } else { lp(0.005, 0.011, rn(51u32, i, 2i32)) }
+        let cx = rn(51u32, i, 0i32); let cy = rn(51u32, i, 1i32); let under = c.h[at((cx * NF).to_i32(), (cy * NF).to_i32())]
+        let z = if i < 62 { rn(51u32, i, 3i32) * 0.025 } else { mn(under - r * 0.35, 0.05) }
+        lump(mut c, 52u32, i, cx, cy, r, z, lp(0.95, 1.5, rn(51u32, i, 5i32)), rn(51u32, i, 6i32) * 6.0, pick(CLINKER, rn(51u32, i, 4i32)), 0.88)
+    }
+    over(mut c, |u, v, p| { let b = vor(33u32, u, v, 110i32, 110i32, 1.0); let pit = if b.id > 0.45 { ramp(0.42, 0.1, b.d) * b.id } else { 0.0f32 }
+        let rust = ramp(0.55, 0.8, fb(34u32, u, v, 6u32, 4u32)); let n = fb(35u32, u, v, 128u32, 2u32)
+        Px { on: true, h: p.h - pit * 0.0035 + (n - 0.5) * 0.0018, c: dim(mixc(p.c, hx(0x5f4032u32), rust * 0.22), 1.0 - pit * 0.45), ro: cl(p.ro + pit * 0.1) } })
+    c
+}
+/// Old hard basalt: column tops, each broken again, rusty where water gets in.
+priv fn basalt() -> Cv {
+    fill(|u, v| {
+        let wx = (fb(61u32, u, v, 5u32, 4u32) - 0.5) * 0.042; let wy = (fb(62u32, u, v, 5u32, 4u32) - 0.5) * 0.042
+        let a = vor(63u32, u + wx, v + wy, 5i32, 6i32, -0.42)
+        let jx = (fb(64u32, u, v, 18u32, 3u32) - 0.5) * 0.03; let jy = (fb(65u32, u, v, 18u32, 3u32) - 0.5) * 0.03
+        let b = vor(66u32, u + wx + jx + a.id * 0.37, v + wy + jy + a.id * 0.71, 13i32, 13i32, 1.0)
+        let d = vor(67u32, u + jx, v + jy, 34i32, 34i32, 1.0)
+        let n = fb(68u32, u, v, 8u32, 7u32); let f = fb(69u32, u, v, 64u32, 4u32); let live = if b.id2 > 0.42 { 1.0f32 } else { 0.0f32 }; let fine = if d.id2 > 0.72 { 1.0f32 } else { 0.0f32 }
+        let ea = a.e + (f - 0.5) * 0.018 + (n - 0.5) * 0.02; let eb = b.e + (f - 0.5) * 0.05
+        let big = ramp(0.0, 0.016 + 0.034 * n, ea); let round = ramp(0.0, 0.15, ea); let mid = lp(1.0, ramp(0.0, 0.055, eb), live); let hair = lp(1.0, ramp(0.0, 0.07, d.e), fine)
+        let tilt = (a.x * (a.id - 0.5) + a.y * (fr(a.id * 9.0) - 0.5)) * 0.05; let tb = (b.x * (b.id - 0.5) + b.y * (fr(b.id * 5.0) - 0.5)) * 0.022
+        let step = (fl(b.id * 3.0) / 3.0) * 0.009
+        let h = a.id * 0.055 + tilt + tb * live + step + (round - 1.0) * 0.009 + (big - 1.0) * 0.026 + (mid - 1.0) * 0.010 + (hair - 1.0) * 0.0025 + (n - 0.5) * 0.012 + (f - 0.5) * 0.0045
+        let ves = vor(70u32, u, v, 100i32, 100i32, 1.0); let pit = if ves.id > 0.5 { ramp(0.05 + 0.6 * (ves.id - 0.5), 0.03, ves.d) * ramp(0.35, 0.6, n) } else { 0.0f32 }
+        let grey = mixc(hx(0x403e3du32), hx(0x625d59u32), a.id * 0.6 + (n - 0.5) * 1.5)
+        let rustf = cl(ramp(0.50, 0.80, fb(71u32, u, v, 4u32, 6u32)) * 0.9 + (1.0 - round) * 0.45 + (1.0 - mid) * 0.35)
+        let brown = mixc(hx(0x6a4a33u32), hx(0x8b6743u32), fb(72u32, u, v, 20u32, 4u32))
+        let col = mixc(grey, brown, rustf * 0.44)
+        let lich = ramp(0.66, 0.72, fb(73u32, u, v, 12u32, 5u32)) * ramp(0.4, 0.6, f)
+        let c2 = mixc(dim(col, (0.72 + f * 0.56) * (0.9 + b.id * 0.2)), hx(0x8f8d7cu32), lich * 0.30)
+        Px { h: h - pit * 0.003, c: dim(c2, (1.0 - pit * 0.4) * lp(0.35, 1.0, big) * lp(0.6, 1.0, mid) * lp(0.75, 1.0, hair)), ro: 0.72 + rustf * 0.16 + (f - 0.5) * 0.2 - lich * 0.02 }
+    })
+}
+// ------------------------------------------------------------------ sand and soil
+priv const GRAIN: [u32; 9] = [0x1c1b1cu32, 0x232224u32, 0x2b2a2bu32, 0x19181au32, 0x343231u32, 0x2a2624u32, 0x3e3a37u32, 0x222326u32, 0x4a443eu32]
+priv fn grains(mut c: Cv, s: u32, n: u64, r0: f32, r1: f32, sink: f32, p: [u32], ro: f32) {
+    for i in 0..n {
+        let cx = rn(s, i, 0i32); let cy = rn(s, i, 1i32); let r = lp(r0, r1, pw(rn(s, i, 2i32), 2.0)); let sx = lp(0.75, 1.2, rn(s, i, 3i32)); let sk = (rn(s, i, 5i32) - 0.5) * 0.8
+        let z = c.h[at((cx * NF).to_i32(), (cy * NF).to_i32())] - r * sink; let col = dim(pick(p, rn(s, i, 4i32)), lp(0.8, 1.25, rn(s, i, 6i32)))
+        stamp(mut c, cx, cy, r * 1.4, |dx, dy| { let x = (dx + dy * sk) * sx / r; let y = dy / sx / r; let d = x * x + y * y; if d > 1.0 { return none() }; Px { h: z + r * sq(1.0 - d), c: col, ro } })
+    }
+}
+priv fn blacksand() -> Cv needs { std.tasks.Tasks } {
+    let w = bloodshot.wind_ripples(512u32, 512u32, bloodshot.WindRippleSpec { ripples: 13.0, steps: 220u32, sharpness: 0.55, waviness: 0.62, seed: 5u32 })
+    let c = fill(|u, v| {
+        let x = u + (fb(81u32, u, v, 3u32, 3u32) - 0.5) * 0.06; let y = v + (fb(82u32, u, v, 3u32, 3u32) - 0.5) * 0.06
+        let r = w.sample(x, y, .Repeat, .Bicubic); let big = fb(83u32, u, v, 3u32, 4u32); let n = fb(84u32, u, v, 70u32, 3u32)
+        let amp = lp(0.45, 1.0, ramp(0.3, 0.6, fb(85u32, u, v, 4u32, 2u32)))
+        let col = mixc(hx(0x1d1c1eu32), hx(0x343131u32), r * 0.55 + (big - 0.5) * 0.7 + (n - 0.5) * 0.3)
+        Px { h: r * 0.017 * amp + big * 0.02 + (n - 0.5) * 0.0012, c: col, ro: 0.74 }
+    })
+    grains(mut c, 86u32, 60000, 0.0010, 0.0024, 0.45, GRAIN, 0.7)
+    grains(mut c, 87u32, 2600, 0.0011, 0.0021, 0.3, [0x8d8b86u32, 0x6d7a45u32, 0xb7b3aau32, 0x55606au32, 0x86924fu32, 0x777270u32], 0.22)
+    grains(mut c, 88u32, 70, 0.003, 0.0065, 0.5, [0x3b3735u32, 0x4c453fu32, 0x2a292au32], 0.6)
+    c
+}
+priv const DIRT: [u32; 8] = [0x35271du32, 0x412f22u32, 0x2a1f18u32, 0x4c3828u32, 0x3a2c22u32, 0x573f2bu32, 0x30261fu32, 0x46352au32]
+/// Rounded crumbs in every size, clumped.
+priv fn crumbs(mut c: Cv, s: u32, n: u64, r0: f32, r1: f32, sink: f32, cap: f32, p: [u32]) {
+    for i in 0..n {
+        let cx = rn(s, i, 0i32); let cy = rn(s, i, 1i32); let r = lp(r0, r1, pw(rn(s, i, 2i32), 1.8)); let o = rn(s, i, 3i32); let sx = lp(0.75, 1.3, rn(s, i, 5i32)); let a = rn(s, i, 6i32) * TAU; let ca = cs(a); let sa = sn(a)
+        let z = mn(c.h[at((cx * NF).to_i32(), (cy * NF).to_i32())] - r * sink, cap); let col = pick(p, rn(s, i, 4i32))
+        stamp(mut c, cx, cy, r * 1.6, |dx, dy| {
+            let u = dx + o; let v = dy + o * 7.0; let n = fb(91u32, u, v, 26u32, 4u32) - 0.5; let f = fb(92u32, u, v, 110u32, 3u32) - 0.5
+            let x = (dx * ca + dy * sa) * sx / r; let y = (dy * ca - dx * sa) / sx / r; let d = sq(x * x + y * y) * (1.0 + n * 1.3)
+            if d > 1.0 { return none() }
+            Px { h: z + r * sq(1.0 - d * d) * 0.85 + n * r * 0.3 + f * mn(r * 0.25, 0.004), c: dim(col, 0.9 + f * 0.9 + n * 0.4), ro: 0.9 + f * 0.1 }
+        })
+    }
+}
+priv fn roots(mut c: Cv, s: u32, n: u64, p: [u32], w0: f32) {
+    for i in 0..n {
+        let x = rn(s, i, 0i32); let y = rn(s, i, 1i32); let a = rn(s, i, 2i32) * TAU; let len = lp(0.05, 0.24, pw(rn(s, i, 3i32), 1.6)); let w = w0 * lp(0.35, 1.0, pw(rn(s, i, 4i32), 2.0)); let col = pick(p, rn(s, i, 5i32)); let o = rn(s, i, 6i32) * 6.0
+        let z = c.h[at((x * NF).to_i32(), (y * NF).to_i32())]
+        stroke(mut c, Str { x, y, a, len, w: w * 5.0, bend: (rn(s, i, 7i32) - 0.5) * 0.7 }, |q, t| {
+            let k = (t * 5.0 - sn(q * 11.0 + o) * 2.2 - sn(q * 23.0 + o * 2.0) * 0.9) / lp(1.0, 0.45, q); if ab(k) > 1.0 { return none() }
+            let ring = va(97u32, q * len * 6.0, o, 128u32, 7u32)
+            Px { h: z + w * 0.8 + w * sq(1.0 - k * k) * 1.4 + sn(q * 9.0 + o) * 0.005, c: dim(col, 0.7 + 0.35 * sq(1.0 - k * k) + (ring - 0.5) * 0.4), ro: 0.78 }
+        })
+    }
+}
+priv fn soil() -> Cv {
+    let c = fill(|u, v| { let n = fb(93u32, u, v, 5u32, 7u32); let f = fb(94u32, u, v, 90u32, 3u32); Px { h: n * 0.05 + (f - 0.5) * 0.004, c: mixc(hx(0x241a14u32), hx(0x3c2c20u32), n * 0.7 + f * 0.3), ro: 0.95 } })
+    crumbs(mut c, 95u32, 60, 0.02, 0.045, 0.35, 0.05, DIRT)
+    crumbs(mut c, 96u32, 900, 0.007, 0.02, 0.2, 0.07, DIRT)
+    roots(mut c, 98u32, 46, [0x8b6f50u32, 0x6e5238u32, 0xa58a66u32, 0x5a4230u32], 0.0034)
+    crumbs(mut c, 99u32, 9000, 0.0022, 0.0065, 0.15, 0.09, DIRT)
+    crumbs(mut c, 100u32, 160, 0.004, 0.011, 0.4, 0.09, [0x4b4744u32, 0x5f5a55u32, 0x3a3634u32, 0x6b4a38u32])
+    roots(mut c, 101u32, 90, [0xa88f6bu32, 0x7d6246u32, 0xb9a27du32], 0.0014)
+    grains(mut c, 102u32, 9000, 0.0010, 0.0022, 0.3, [0x4c3828u32, 0x2a1f18u32, 0x6b543fu32, 0x5b5550u32, 0x352a22u32], 0.9)
+    c
+}
+// ------------------------------------------------------------------ green
+priv const GREEN: [u32; 9] = [0x4d7330u32, 0x5d8336u32, 0x3f6630u32, 0x6e9440u32, 0x365a2cu32, 0x7c9d45u32, 0x4a7a3au32, 0x5a7a2cu32, 0x88a24bu32]
+/// Short grass from above. Each clump has its own green and leans away from its own middle.
+priv fn turf() -> Cv {
+    let c = fill(|u, v| { let n = fb(111u32, u, v, 20u32, 5u32); Px { h: -0.03 + n * 0.01, c: mixc(hx(0x232a12u32), hx(0x3a4520u32), n), ro: 0.95 } })
+    for i in 0..34000 {
+        let x = rn(112u32, i, 0i32); let y = rn(112u32, i, 1i32); let wx = (fb(118u32, x, y, 7u32, 2u32) - 0.5) * 0.08; let k = vor(113u32, x + wx, y - wx, 9i32, 9i32, 1.0)
+        let thick = fb(114u32, x, y, 5u32, 3u32); let lay_ = i.to_f32() / 34000.0
+        let away = std.f32.atan2(k.y, k.x); let short = i % 4 == 0; let mess = if short { 6.2832f32 } else { lp(6.2, 1.9, ramp(0.05, 0.6, k.d)) }; let a = away + (rn(112u32, i, 2i32) - 0.5) * mess + (thick - 0.5) * 2.0
+        let len = lp(0.018, 0.05, rn(112u32, i, 3i32)) * lp(0.75, 1.2, thick) * lp(0.8, 1.15, k.id) * (if short { 0.62f32 } else { 1.0f32 }); let w = lp(0.0011, 0.0024, rn(112u32, i, 4i32))
+        let dome = (0.55 - k.d) * 0.022; let z = -0.028 + lay_ * 0.026 + dome + (rn(112u32, i, 5i32) - 0.5) * 0.012 + (thick - 0.5) * 0.02
+        let dry = rn(112u32, i, 6i32); let own = pick(GREEN, cl(k.id * 0.85 + (rn(112u32, i, 7i32) - 0.4) * 0.45 + (thick - 0.5) * 0.4))
+        let col = if dry > 0.955 { mixc(own, hx(0xb39f63u32), 0.75) } else if dry > 0.90 { mixc(own, hx(0x8f9a4cu32), 0.6) } else { dim(own, lp(0.75, 1.2, rn(112u32, i, 8i32))) }
+        let rise = lp(0.010, 0.022, rn(112u32, i, 9i32)); let tilt = (rn(112u32, i, 10i32) - 0.5) * 1.4
+        stroke(mut c, Str { x, y, a, len, w, bend: (rn(112u32, i, 11i32) - 0.5) * 0.9 }, |s, t| {
+            let wid = mn(1.0, 2.2 * (1.0 - s)) * lp(0.7, 1.0, mn(1.0, s * 4.0)); let q = t / mx(wid, 0.05); if ab(q) > 1.0 { return none() }
+            let rib = 1.0 - ab(q)
+            Px { h: z + rise * (s * 1.6 - s * s * 0.9) + (q * q * 0.8 + q * tilt) * w * 0.7, c: mixc(dim(col, 0.42), mixc(col, dim(col, 1.35), s), ramp(0.0, 0.55, s) * (0.86 + 0.14 * rib)), ro: 0.62 - 0.1 * s }
+        })
+    }
+    c
+}
+priv const LEAF: [u32; 11] = [0x73503au32, 0x86623cu32, 0x5b4030u32, 0x987748u32, 0x65402eu32, 0x4a382cu32, 0xa58656u32, 0x784a34u32, 0x68653cu32, 0x56663au32, 0x857256u32]
+priv fn leaf(mut c: Cv, s: u32, i: u64, z: f32, len: f32) {
+    let x = rn(s, i, 0i32); let y = rn(s, i, 1i32); let a = rn(s, i, 2i32) * TAU; let fat = lp(0.17, 0.33, rn(s, i, 3i32)); let col = dim(pick(LEAF, rn(s, i, 4i32)), lp(0.75, 1.15, rn(s, i, 5i32))); let o = rn(s, i, 6i32)
+    let cup = (rn(s, i, 7i32) - 0.35) * 0.9; let tip = (rn(s, i, 8i32) - 0.4) * 0.22; let tx = (rn(s, i, 9i32) - 0.5) * 0.5; let w = len * fat; let torn = rn(s, i, 10i32)
+    stroke(mut c, Str { x, y, a, len, w, bend: (rn(s, i, 11i32) - 0.5) * 0.35 }, |q, t| {
+        let stem = q < 0.16; let p = cl((q - 0.13) / 0.87); let e = va(121u32, q * len * 3.0 + o, (if t > 0.0 { 0.2f32 } else { 0.7f32 }) + o, 90u32, 9u32)
+        let wid = pw(sn(pw(p, 0.78) * 3.14159), 0.85) * (0.9 + 0.12 * e); let m = ab(t) * w
+        let rib = 0.0011 * lp(1.0, 0.4, q); let mid = ramp(rib, rib * 0.3, m)
+        if stem && ab(t) > wid && m > rib { return none() }
+        if !stem && ab(t) > wid { return none() }
+        let vein = ab(fr((p * 7.5 - ab(t) * 1.5) * 1.0) - 0.5) * 2.0; let vn = ramp(0.78, 0.98, vein) * (1.0 - mid)
+        let u = q * len + o; let v = t * w + o * 3.0; let spot = fb(122u32, u, v, 24u32, 4u32); let f = fb(123u32, u, v, 100u32, 2u32)
+        if torn > 0.72 && fb(124u32, u, v, 16u32, 3u32) > 0.66 { return none() }
+        let k = t * t
+        let body = mixc(col, hx(0x2c2019u32), ramp(0.52, 0.8, spot) * 0.7); let cc = mixc(mixc(body, dim(mixc(col, hx(0xc9ab75u32), 0.5), 1.0), mid * 0.7 + vn * 0.32), hx(0x33251bu32), ramp(0.75, 1.0, ab(t) / mx(wid, 0.05)) * 0.35)
+        Px { h: z + k * cup * w * 0.55 + tip * q * q * len + t * tx * w + mid * 0.0016 + vn * 0.0006 + (spot - 0.5) * 0.004, c: dim(cc, 0.86 + f * 0.28), ro: 0.62 + spot * 0.2 }
+    })
+}
+priv fn litter() -> Cv {
+    let c = fill(|u, v| { let n = fb(125u32, u, v, 7u32, 6u32); let f = fb(126u32, u, v, 80u32, 3u32); Px { h: -0.02 + n * 0.02 + f * 0.004, c: mixc(hx(0x1e1711u32), hx(0x3a2a1du32), n * 0.6 + f * 0.4), ro: 0.95 } })
+    crumbs(mut c, 127u32, 2500, 0.003, 0.009, 0.2, 0.03, DIRT)
+    for i in 0..880 { leaf(mut c, 128u32, i, -0.004 + 0.036 * i.to_f32() / 880.0, lp(0.05, 0.125, pw(rn(128u32, i, 15i32), 1.3))) }
+    for i in 0..70 {
+        let col = pick([0x4a3828u32, 0x6b5440u32, 0x3a2c22u32, 0x857058u32], rn(129u32, i, 5i32)); let w = lp(0.0016, 0.0052, pw(rn(129u32, i, 4i32), 2.0)); let o = rn(129u32, i, 6i32); let len = lp(0.05, 0.28, pw(rn(129u32, i, 3i32), 1.6)); let z = 0.012 + 0.024 * rn(129u32, i, 8i32)
+        stroke(mut c, Str { x: rn(129u32, i, 0i32), y: rn(129u32, i, 1i32), a: rn(129u32, i, 2i32) * TAU, len, w: w * 2.0, bend: (rn(129u32, i, 7i32) - 0.5) * 0.4 }, |s, t| {
+            let k = (t * 2.0 - sn(s * 13.0 + o * 9.0) * 0.5 - sn(s * 29.0 + o * 20.0) * 0.2) / lp(1.0, 0.6, s); if ab(k) > 1.0 { return none() }
+            let n = va(130u32, s * len * 2.0 + o, k * 0.05 + o, 60u32, 90u32); Px { h: z + w * sq(1.0 - k * k) * 1.5 + n * 0.001, c: dim(col, 0.65 + n * 0.7), ro: 0.85 }
+        })
+    }
+    for i in 0..42000 {
+        let x = rn(131u32, i, 0i32); let y = rn(131u32, i, 1i32); let m = fb(132u32, x, y, 4u32, 5u32); if m < 0.60 + rn(131u32, i, 2i32) * 0.05 { continue }
+        let r = lp(0.0020, 0.0044, rn(131u32, i, 3i32)); let z = c.h[at((x * NF).to_i32(), (y * NF).to_i32())] - r * 0.1; let col = pick([0x4b5f2au32, 0x5f7434u32, 0x3b4d24u32, 0x7a8a42u32, 0x55682eu32], rn(131u32, i, 4i32)); let a0 = rn(131u32, i, 5i32) * TAU
+        stamp(mut c, x, y, r * 1.2, |dx, dy| { let d = sq(dx * dx + dy * dy) / r; let a = std.f32.atan2(dy, dx) + a0; let star = 0.62 + 0.38 * cs(a * 6.0); if d > star { return none() }; Px { h: z + r * (1.0 - d * d) * 0.9, c: mixc(dim(col, 1.35), dim(col, 0.55), d), ro: 0.9 } })
+    }
+    c
+}
+// ------------------------------------------------------------------ reef
+priv const SHELL: [u32; 8] = [0xe9ddc6u32, 0xd9c5a4u32, 0xf2ebdcu32, 0xcfae8eu32, 0xe3c3aau32, 0xc7bba4u32, 0xb99a7cu32, 0xefe3cfu32]
+priv fn coralrock() -> Cv {
+    let c = fill(|u, v| {
+        let wx = (fb(141u32, u, v, 8u32, 3u32) - 0.5) * 0.04; let n = fb(142u32, u, v, 4u32, 7u32); let f = fb(143u32, u, v, 70u32, 4u32)
+        let a = vor(144u32, u + wx, v - wx, 11i32, 11i32, 1.0); let b = vor(145u32, u - wx, v + wx, 27i32, 27i32, 1.0); let d = vor(146u32, u, v, 62i32, 62i32, 1.0)
+        let pa = if a.id > 0.45 { ramp(0.40 * a.id + 0.1, 0.05, a.d + (f - 0.5) * 0.3) } else { 0.0f32 }; let pb = if b.id > 0.4 { ramp(0.45 * b.id + 0.08, 0.06, b.d + (f - 0.5) * 0.25) } else { 0.0f32 }; let pd = if d.id > 0.4 { ramp(0.42, 0.1, d.d) } else { 0.0f32 }
+        let zone = ramp(0.57, 0.68, fb(147u32, u, v, 4u32, 3u32)); let k = vor(148u32, u + wx * 0.5, v, 34i32, 34i32, 0.55); let an = std.f32.atan2(k.y, k.x)
+        let cup = ramp(0.40, 0.30, k.d); let ray = 0.5 + 0.5 * cs(an * 10.0); let star = zone * ramp(0.42, 0.10, k.d) * (0.45 + 0.55 * lp(1.0, ray, ramp(0.05, 0.14, k.d)))
+        let holes = cl(pa + pb * 0.7 + pd * 0.35) * (1.0 - zone * 0.8)
+        let col = mixc(mixc(hx(0xb8a98cu32), hx(0xdccfb4u32), n * 0.7 + f * 0.5), hx(0xc9a58bu32), ramp(0.5, 0.8, fb(149u32, u, v, 6u32, 4u32)) * 0.4)
+        Px { h: n * 0.045 + (f - 0.5) * 0.006 - pa * 0.028 * (1.0 - zone) - pb * 0.012 * (1.0 - zone) - pd * 0.0035 * (1.0 - zone) - star * 0.0075, c: dim(mixc(col, hx(0x7d6f58u32), holes * 0.6 + star * 0.5), 0.86 + f * 0.28), ro: 0.82 + (f - 0.5) * 0.15 }
+    })
+    grains(mut c, 150u32, 26000, 0.0012, 0.0036, 0.35, SHELL, 0.62)
+    for i in 0..150 {
+        let x = rn(151u32, i, 0i32); let y = rn(151u32, i, 1i32); let r = lp(0.007, 0.024, pw(rn(151u32, i, 2i32), 2.2)); let a = rn(151u32, i, 3i32) * TAU; let ca = cs(a); let sa = sn(a); let col = pick(SHELL, rn(151u32, i, 4i32)); let kind = rn(151u32, i, 5i32); let z = c.h[at((x * NF).to_i32(), (y * NF).to_i32())] - r * 0.12; let ribs = fl(lp(9.0, 17.0, rn(151u32, i, 6i32))); let cut = rn(151u32, i, 7i32)
+        stamp(mut c, x, y, r * 1.1, |dx, dy| {
+            let p = (dx * ca + dy * sa) / r; let q = (dy * ca - dx * sa) / r
+            if kind < 0.6 {
+                let yy = p + 0.72; let l = sq(yy * yy + q * q); let an = std.f32.atan2(q, yy); if l > 1.55 || ab(an) > 0.92 || (cut > 0.5 && q > cut * 0.7) { return none() }
+                let rib = 0.5 + 0.5 * cs(an * ribs * 3.0); let ring = 0.5 + 0.5 * cs(l * 24.0)
+                return Px { h: z + r * (0.62 * sq(1.0 - (l / 1.56) * (l / 1.56)) + 0.25 * cs(an * 1.6) + rib * 0.07), c: mixc(dim(col, 0.72), col, 0.35 + 0.65 * rib - ring * 0.25), ro: 0.4 }
+            }
+            let l = p * p + q * q * 9.0; if l > 1.0 { return none() }
+            let ring = ab(fr(p * 5.0) - 0.5) * 2.0
+            Px { h: z + r * 0.36 * sq(1.0 - l) + ring * r * 0.02, c: mixc(col, dim(col, 0.6), ramp(0.7, 1.0, ring)), ro: 0.5 }
+        })
+    }
+    c
+}
+// ------------------------------------------------------------------ made of plants
+priv fn bark() -> Cv {
+    fill(|u, v| {
+        let wx = (fb2(161u32, u, v, 5u32, 3u32, 4u32) - 0.5) * 0.11; let wy = (fb(162u32, u, v, 4u32, 3u32) - 0.5) * 0.10
+        let a = vor(163u32, u + wx, v + wy, 7i32, 3i32, 0.95); let b = vor(164u32, u + wx * 1.3 + a.id * 0.4, v + wy, 16i32, 7i32, 1.0); let f = fb2(165u32, u + wx * 0.8, v, 80u32, 9u32, 4u32); let g = fb(166u32, u, v, 60u32, 4u32); let n = fb2(167u32, u + wx, v, 14u32, 4u32, 5u32)
+        let e = a.e + (g - 0.5) * 0.10 + (f - 0.5) * 0.10; let deep = ramp(0.0, 0.22, e); let top = ramp(0.05, 0.42, e); let live = if b.id2 > 0.4 { 1.0f32 } else { 0.0f32 }; let sm = lp(1.0, ramp(0.0, 0.16, b.e + (f - 0.5) * 0.12), live)
+        let flake = fl((top * 2.4 + n * 2.6)) / 5.0; let cross = ramp(0.80, 0.93, fb2(168u32, u, v + wx * 0.3, 9u32, 34u32, 3u32) + g * 0.12)
+        let h = deep * 0.045 + top * 0.022 + (sm - 1.0) * 0.012 + flake * 0.017 + (f - 0.5) * 0.013 + (g - 0.5) * 0.005 - cross * 0.010
+        let col = mixc(mixc(hx(0x4b382bu32), hx(0x7c6755u32), a.id * 0.35 + n * 0.7), hx(0x9a8b78u32), ramp(0.5, 0.95, top * 0.6 + f * 0.55) * 0.55)
+        let moss = ramp(0.60, 0.74, fb(169u32, u, v, 5u32, 5u32)) * ramp(0.35, 0.65, g)
+        let c = mixc(dim(mixc(hx(0x2a1c15u32), col, deep), (0.7 + f * 0.6) * lp(0.65, 1.0, sm)), hx(0x6d7548u32), moss * 0.4)
+        Px { h, c: dim(c, 1.0 - cross * 0.35), ro: 0.88 + (g - 0.5) * 0.12 }
+    })
+}
+priv fn wood() -> Cv {
+    fill(|u, v| {
+        let kx: [f32; 3] = [0.22, 0.71, 0.50]; let ky: [f32; 3] = [0.30, 0.74, 0.02]; let ks: [f32; 3] = [0.030, 0.022, 0.012]
+        let bump = 0.0f32; let knot = 0.0f32; let kr = 9.0f32
+        for i in 0..3 { let dx = u - kx[i]; dx = dx - fl(dx + 0.5); let dy = v - ky[i]; dy = dy - fl(dy + 0.5); let d = sq(dx * dx * 0.22 + dy * dy); let side = dy / sq(dy * dy + ks[i] * ks[i] * 0.6); bump += side * ks[i] * 1.5 * std.f32.exp(-(dx * dx) / (ks[i] * 0.55) - dy * dy / (ks[i] * 0.4)); let q = sq(dx * dx * 0.7 + dy * dy) / ks[i]; if q < kr { kr = q }; knot = mx(knot, ramp(1.0, 0.75, q)) }
+        let w = v - bump + (fb2(171u32, u, v, 2u32, 3u32, 2u32) - 0.5) * 0.15 + (fb2(172u32, u, v, 5u32, 14u32, 3u32) - 0.5) * 0.018
+        let ring = w * 27.0 + (va(173u32, 0.3, w, 5u32, 9u32) - 0.5) * 4.5; let s = fr(ring); let late = ramp(0.15, 0.88, s) * ramp(1.0, 0.86, s); let id = va(174u32, 0.1, (fl(ring) + 0.5) / 27.0, 3u32, 27u32)
+        let line = fb2(175u32, u + w * 0.0, v, 5u32, 130u32, 3u32); let pore = ramp(0.58, 0.80, fb2(176u32, u, v, 18u32, 240u32, 2u32)); let ray = fb2(177u32, u, v, 3u32, 40u32, 4u32); let big = fb2(178u32, u, v, 2u32, 3u32, 4u32)
+        let crack = ramp(0.86, 0.97, fb2(179u32, u, v - bump * 0.6, 3u32, 110u32, 1u32)) * ramp(0.45, 0.70, big)
+        let base = mixc(hx(0xb98d5au32), hx(0xa1713fu32), big * 0.9 + (id - 0.5) * 0.6); let dark = hx(0x6f4727u32)
+        let c = mixc(base, dark, late * lp(0.22, 0.62, id)); c = dim(c, 0.80 + line * 0.26 + ray * 0.14); c = mixc(c, hx(0x5a3a22u32), pore * 0.30)
+        let kc = mixc(hx(0x5a3620u32), hx(0x2f1c12u32), 0.5 + 0.5 * sn(kr * 20.0 + (line - 0.5) * 4.0)); c = mixc(c, kc, knot * 0.85); c = mixc(c, hx(0x2b1a10u32), cl(crack * 0.8 + ramp(0.12, 0.0, ab(kr - 1.0)) * 0.6))
+        Px { h: late * 0.0035 + (line - 0.5) * 0.0036 - pore * 0.0026 - crack * 0.009 + (ray - 0.5) * 0.003 + knot * 0.002 - ramp(0.12, 0.0, ab(kr - 1.0)) * 0.003, c, ro: 0.62 - late * 0.10 + pore * 0.12 + (line - 0.5) * 0.16 }
+    })
+}
+priv const STRAW: [u32; 10] = [0xb89a5cu32, 0xc9ad6du32, 0xa3854cu32, 0xd6bf84u32, 0x8d7344u32, 0xb08e52u32, 0x9a8a62u32, 0x7a6238u32, 0xc2a35fu32, 0xa8946cu32]
+priv fn thatch() -> Cv {
+    let c = fill(|u, v| { let n = fb2(181u32, u, v, 90u32, 5u32, 3u32); Px { h: -0.03 + n * 0.02, c: mixc(hx(0x2c2112u32), hx(0x6b5430u32), n), ro: 0.9 } })
+    for i in 0..5200 {
+        let lay_ = i.to_f32() / 5200.0; let x = rn(182u32, i, 0i32); let y = rn(182u32, i, 1i32); let loose = rn(182u32, i, 2i32); let lean = (fb(183u32, x, y, 4u32, 2u32) - 0.5) * 0.35
+        let a = 1.5708 + lean + (rn(182u32, i, 3i32) - 0.5) * (if loose > 0.93 { 1.1f32 } else { 0.22f32 }); let len = lp(0.12, 0.42, rn(182u32, i, 4i32)); let w = lp(0.0016, 0.0042, pw(rn(182u32, i, 5i32), 1.5)); let o = rn(182u32, i, 6i32)
+        let bundle = fb2(184u32, x, y, 9u32, 2u32, 3u32); let z = -0.024 + lay_ * 0.03 + (bundle - 0.5) * 0.045; let col = dim(pick(STRAW, cl(rn(182u32, i, 7i32) * 0.8 + (bundle - 0.5) * 0.5 + 0.1)), lp(0.8, 1.12, rn(182u32, i, 8i32))); let flat = rn(182u32, i, 9i32); let split = rn(182u32, i, 11i32)
+        stroke(mut c, Str { x, y, a, len, w, bend: (rn(182u32, i, 10i32) - 0.5) * 0.10 }, |s, t| {
+            let end = mn(1.0, mn(s, 1.0 - s) * len / w); let n = va(185u32, s * len + o, t * w * 1.0 + o, 26u32, 420u32); let k = va(186u32, s * len + o, o, 34u32, 7u32); let node = ramp(0.012, 0.004, ab(fr(s * len * 7.0 + o) - 0.5) / 7.0)
+            let r = sq(1.0 - t * t); let gro = if split > 0.6 { ramp(0.25, 0.0, ab(t - 0.15)) } else { 0.0f32 }
+            Px { h: z + w * lp(1.5, 0.7, flat) * r * end + s * 0.010 - gro * w * 0.5 + node * w * 0.3, c: dim(mixc(col, hx(0x6a5030u32), ramp(0.62, 0.9, k) * 0.6 + node * 0.35), (0.62 + 0.42 * r) * (0.85 + n * 0.3) * (1.0 - gro * 0.35)), ro: 0.56 + n * 0.14 }
+        })
+    }
+    c
+}
+priv fn weave() -> Cv {
+    fill(|u, v| {
+        let nn = 40.0f32; let wx = (fb(191u32, u, v, 6u32, 3u32) - 0.5) * 0.007; let wy = (fb(192u32, u, v, 6u32, 3u32) - 0.5) * 0.007; let x = (u + wx) * nn; let y = (v + wy) * nn
+        let ix = fl(x); let iy = fl(y); let fx = x - ix - 0.5; let fy = y - iy - 0.5
+        let sx = lp(0.74, 1.0, va(193u32, (ix + 0.5) / nn, v, 40u32, 7u32)); let sy = lp(0.74, 1.0, va(194u32, u, (iy + 0.5) / nn, 7u32, 40u32))
+        let odd = fr((ix + iy) * 0.5) > 0.25; let sg = if odd { 1.0f32 } else { -1.0f32 }
+        // warp goes up and down (V), weft goes across (U); each dives under the other in turn
+        let a = fx / (0.5 * sx); let b = fy / (0.5 * sy)
+        let ha = if ab(a) < 1.0 { sq(1.0 - a * a) * 0.55 + sg * cs(fy * 3.14159) * 0.55 } else { -2.0f32 }; let hb = if ab(b) < 1.0 { sq(1.0 - b * b) * 0.55 - sg * cs(fx * 3.14159) * 0.55 } else { -2.0f32 }
+        let warp = ha > hb; let h = mx(mx(ha, hb), -0.9); let hole = h <= -0.9
+        let id = if warp { va(195u32, (ix + 0.5) / nn, 0.3, 40u32, 3u32) } else { va(196u32, 0.3, (iy + 0.5) / nn, 3u32, 40u32) }
+        let tw = if warp { fr(fy * 3.0 + a * 0.9) } else { fr(fx * 3.0 + b * 0.9) }; let ply = sq(1.0 - (tw * 2.0 - 1.0) * (tw * 2.0 - 1.0) * 0.98)
+        let fz = if warp { fb2(197u32, u, v, 260u32, 60u32, 2u32) } else { fb2(198u32, u, v, 60u32, 260u32, 2u32) }; let big = fb(199u32, u, v, 4u32, 5u32)
+        let col = mixc(mixc(hx(0xcdbf9eu32), hx(0xb39d76u32), id * 0.8 + (big - 0.5) * 0.5), hx(0xe2d8bfu32), cl(h) * 0.35)
+        if hole { return Px { h: -0.9 / nn * 0.55, c: hx(0x5a4c34u32), ro: 0.95 } }
+        Px { h: (h + ply * 0.11 + (fz - 0.5) * 0.12) / nn * 0.55 + (big - 0.5) * 0.004, c: dim(col, (0.68 + 0.24 * ply + 0.2 * cl(h * 0.6 + 0.4)) * (0.86 + fz * 0.28)), ro: 0.86 + (fz - 0.5) * 0.12 }
+    })
+}
+// ------------------------------------------------------------------ noise, water, cracks
+priv fn stretch(mut h: Vec<f32>, cut: f32) { let (lo, hi) = span(h, cut); for i in 0..h.len() { h[i] = cl((h[i] - lo) / (hi - lo)) } }
+priv fn grid(f: (f32, f32) -> f32) -> Vec<f32> { let o = Vec.with_capacity<f32>(262144); for y in 0..512 { for x in 0..512 { o.push(f((x.to_f32() + 0.5) / 512.0, (y.to_f32() + 0.5) / 512.0)) } }; o }
+priv fn pack(dir: str, name: str, r: Vec<f32>, g: Vec<f32>, b: Vec<f32>, a: Vec<f32>) needs { std.sys.Fs, std.sys.Stdio } {
+    let o: Vec<u8> = Vec.with_capacity<u8>(1048576); for i in 0..262144 { o.push(b8(r[i])); o.push(b8(g[i])); o.push(b8(b[i])); o.push(b8(a[i])) }; put(dir, name, 512, 512, o)
+}
+priv fn noise(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let r = grid(|u, v| fb(201u32, u, v, 4u32, 7u32)); let g = grid(|u, v| fb(202u32, u, v, 16u32, 5u32)); let b = grid(|u, v| vor(203u32, u, v, 12i32, 12i32, 1.0).d); let a = grid(|u, v| va(204u32, u, v, 128u32, 128u32) * 0.65 + va(205u32, u, v, 256u32, 256u32) * 0.35)
+    stretch(mut r, 0.001); stretch(mut g, 0.001); stretch(mut b, 0.0005); stretch(mut a, 0.001); pack(dir, "noise", r, g, b, a)
+}
+/// A sea of straight waves that each fit the tile a whole number of times.
+priv struct Sea { kx: Vec<f32> = [], ky: Vec<f32> = [], a: Vec<f32> = [], p: Vec<f32> = [] }
+priv fn sea(s: u32, n: u64, k0: f32, k1: f32, fall: f32, wind: f32, spread: f32) -> Sea {
+    let o = Sea {}
+    for i in 0..n {
+        let k = k0 * pw(k1 / k0, (i.to_f32() + rn(s, i, 0i32)) / n.to_f32()); let q = (rn(s, i, 1i32) + rn(s, i, 2i32) + rn(s, i, 3i32) - 1.5) / 1.5; let a = wind + q * spread
+        let x = fl(k * cs(a) + 0.5); let y = fl(k * sn(a) + 0.5); let l = sq(x * x + y * y); if l < 0.5 { continue }
+        o.kx.push(x); o.ky.push(y); o.a.push(pw(l, -fall) * lp(0.6, 1.3, rn(s, i, 4i32))); o.p.push(rn(s, i, 5i32) * TAU)
+    }
+    o
+}
+/// Slopes of the sea at a point, in whatever units its heights are.
+priv fn Sea.slope(o: Sea, u: f32, v: f32) -> (f32, f32, f32) {
+    let h = 0.0f32; let gx = 0.0f32; let gy = 0.0f32
+    for i in 0..o.a.len() { let t = (o.kx[i] * u + o.ky[i] * v) * TAU + o.p[i]; let c = cs(t) * o.a[i] * TAU; h += sn(t) * o.a[i]; gx += c * o.kx[i]; gy += c * o.ky[i] }
+    (h, gx, gy)
+}
+priv fn waves(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let s = sea(211u32, 110, 4.0, 46.0, 1.6, 0.6, 1.9); let e = 0.0f32; for i in 0..s.a.len() { let k = s.a[i] * TAU * sq(s.kx[i] * s.kx[i] + s.ky[i] * s.ky[i]); e += k * k * 0.5 }
+    let g = 0.40 / std.f32.sqrt(e); let h = Vec.with_capacity<f32>(262144); let foam = Vec.with_capacity<f32>(262144)
+    for y in 0..512 { for x in 0..512 {
+        // the crests are gathered in: water at rest point q is seen at q + pull(q), so look for the q that lands here
+        let u = (x.to_f32() + 0.5) / 512.0; let v = (y.to_f32() + 0.5) / 512.0; let qu = u; let qv = v; let hh = 0.0f32; let ja = 1.0f32
+        for it in 0..5 {
+            let px = 0.0f32; let py = 0.0f32; let jxx = 0.0f32; let jyy = 0.0f32; let jxy = 0.0f32; hh = 0.0
+            for i in 0..s.a.len() { let kx = s.kx[i]; let ky = s.ky[i]; let k = std.f32.sqrt(kx * kx + ky * ky); let t = (kx * qu + ky * qv) * TAU + s.p[i]; let am = s.a[i] * g; let sv = sn(t); let cv = cs(t)
+                hh += sv * am; px += cv * am * kx / k; py += cv * am * ky / k; let z = sv * am * TAU / k; jxx += z * kx * kx; jyy += z * ky * ky; jxy += z * kx * ky }
+            let chop = 0.95f32; qu = lp(qu, u - px * chop, 0.8); qv = lp(qv, v - py * chop, 0.8); ja = (1.0 - chop * jxx) * (1.0 - chop * jyy) - chop * chop * jxy * jxy
+        }
+        let f = fb(212u32, u, v, 40u32, 4u32); h.push(hh); foam.push(ramp(0.56, 0.14, ja + (f - 0.5) * 0.4))
+    } }
+    let (lo, hi) = span(h, 0.001); let o: Vec<u8> = Vec.with_capacity<u8>(1048576)
+    for y in 0..512 { for x in 0..512 {
+        let l = h[y * 512 + (x + 511) % 512]; let r = h[y * 512 + (x + 1) % 512]; let t = h[(y + 511) % 512 * 512 + x]; let b = h[(y + 1) % 512 * 512 + x]; let gx = (r - l) * 256.0; let gy = (b - t) * 256.0; let k = 1.0 / std.f32.sqrt(1.0 + gx * gx + gy * gy); let i = y * 512 + x
+        o.push(b8(0.5 - 0.5 * gx * k)); o.push(b8(0.5 + 0.5 * gy * k)); o.push(b8((h[i] - lo) / (hi - lo))); o.push(b8(foam[i]))
+    } }
+    put(dir, "waves_n", 512, 512, o)
+}
+/// Sunlight through a wavy surface: four million rays bent by Snell's law onto the floor, each carrying the same light.
+priv fn caustics(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let s = sea(221u32, 70, 3.0, 13.0, 1.7, 0.4, 3.14); let e = 0.0f32; for i in 0..s.a.len() { let k = s.a[i] * TAU * sq(s.kx[i] * s.kx[i] + s.ky[i] * s.ky[i]); e += k * k * 0.5 }
+    let g = 0.30 / std.f32.sqrt(e); let deep = 0.31f32; let ior: [f32; 3] = [1.322, 1.336, 1.352]; let ch: Vec<Vec<f32>> = [Vec.filled<f32>(262144, 0.0f32), Vec.filled<f32>(262144, 0.0f32), Vec.filled<f32>(262144, 0.0f32)]; let R = 2048u64
+    for y in 0..R { for x in 0..R {
+        let u = (x.to_f32() + 0.5) / R.to_f32(); let v = (y.to_f32() + 0.5) / R.to_f32(); let (hh, sx, sy) = s.slope(u, v); let gx = sx * g; let gy = sy * g; let l = 1.0 / std.f32.sqrt(1.0 + gx * gx + gy * gy); let nx = -gx * l; let ny = -gy * l; let ci = l
+        for k in 0..3 {
+            let eta = 1.0 / ior[k]; let ct = std.f32.sqrt(1.0 - eta * eta * (1.0 - ci * ci)); let m = eta * ci - ct; let tx = m * nx; let ty = m * ny; let tz = -eta + m * l; let far = (deep + hh * g) / -tz
+            let px = fr(u + tx * far) * 512.0 - 0.5; let py = fr(v + ty * far) * 512.0 - 0.5; let ix = fl(px); let iy = fl(py); let ax = px - ix; let ay = py - iy
+            let x0 = (ix.to_i32() & 511i32).to_u64(); let x1 = ((ix.to_i32() + 1i32) & 511i32).to_u64(); let y0 = (iy.to_i32() & 511i32).to_u64(); let y1 = ((iy.to_i32() + 1i32) & 511i32).to_u64(); let w = 1.0 / 16.0f32
+            ch[k][y0 * 512 + x0] += w * (1.0 - ax) * (1.0 - ay); ch[k][y0 * 512 + x1] += w * ax * (1.0 - ay); ch[k][y1 * 512 + x0] += w * (1.0 - ax) * ay; ch[k][y1 * 512 + x1] += w * ax * ay
+        }
+    } }
+    let r: Vec<f32> = []; let gr: Vec<f32> = []; let b: Vec<f32> = []; let a: Vec<f32> = []
+    for i in 0..262144 { r.push(ch[0][i] * 0.2); gr.push(ch[1][i] * 0.2); b.push(ch[2][i] * 0.2); a.push((ch[0][i] + ch[1][i] + ch[2][i]) * 0.0666667) }
+    pack(dir, "caustics", r, gr, b, a)
+}
+priv fn foam(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let lace = grid(|u, v| {
+        let wx = (fb(231u32, u, v, 4u32, 5u32) - 0.5) * 0.085; let wy = (fb(232u32, u, v, 4u32, 5u32) - 0.5) * 0.085; let thick = fb(233u32, u + wx * 0.5, v, 3u32, 4u32)
+        let a = vor(234u32, u + wx, v + wy, 7i32, 7i32, 1.0); let b = vor(235u32, u + wx * 0.8, v + wy * 0.8, 17i32, 17i32, 1.0); let c = vor(236u32, u + wx * 0.5, v + wy * 0.5, 42i32, 42i32, 1.0); let t = lp(0.5, 1.25, ramp(0.25, 0.75, thick))
+        let la = ramp(0.17 * t, 0.01, a.e + (b.d - 0.4) * 0.05); let lb = ramp(0.16 * t, 0.01, b.e) * ramp(0.32, 0.62, thick + la * 0.35); let lc = ramp(0.22, 0.03, c.e) * ramp(0.45, 0.8, thick * 0.7 + mx(la, lb) * 0.45)
+        cl(mx(la, mx(lb * 0.85, lc * 0.6)) * lp(0.55, 1.0, fb(237u32, u, v, 6u32, 4u32) * 1.4))
+    })
+    let bub = grid(|u, v| { let a = vor(238u32, u, v, 90i32, 90i32, 1.0); let b = vor(239u32, u, v, 48i32, 48i32, 1.0); cl(0.55 + 0.45 * ramp(0.5, 0.1, a.d) - 0.35 * ramp(0.12, 0.0, b.e)) })
+    let o = Vec.with_capacity<f32>(262144); let shade = Vec.with_capacity<f32>(262144); let al = Vec.with_capacity<f32>(262144)
+    for i in 0..262144 { let k = lace[i]; al.push(k); o.push(cl(k * (0.62 + bub[i] * 0.5))); shade.push(bub[i]) }
+    pack(dir, "foam", o, shade, grid(|u, v| fb(233u32, u, v, 3u32, 4u32)), al)
+}
+priv fn crack(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let r: Vec<f32> = []; let g: Vec<f32> = []; let b: Vec<f32> = []; let a: Vec<f32> = []
+    for y in 0..512 { for x in 0..512 {
+        let u = (x.to_f32() + 0.5) / 512.0; let v = (y.to_f32() + 0.5) / 512.0; let sr = 0.0f32
+        let wx = (fb(241u32, u, v, 5u32, 4u32) - 0.5) * 0.095; let wy = (fb(242u32, u, v, 5u32, 4u32) - 0.5) * 0.095; let p = vor(243u32, u + wx, v + wy, 5i32, 5i32, 0.9)
+        let q = vor(244u32, u + wx * 1.2 + p.id * 0.3, v + wy * 1.2 + p.id * 0.6, 12i32, 12i32, 1.0); let t = vor(245u32, u + wx * 1.4 + q.id * 0.3, v + wy * 1.4, 30i32, 30i32, 1.0)
+        let da = p.e / 5.0; let db = if q.id2 > 0.45 { q.e / 12.0 } else { 1.0f32 }; let dc = if t.id2 > 0.66 { t.e / 30.0 } else { 1.0f32 }; let vary = lp(0.35, 1.5, fb(246u32, u, v, 6u32, 3u32))
+        let wa = 0.0062 * vary; let near = ramp(0.085, 0.0, da); let wb = 0.0034 * vary * lp(0.45, 1.2, near); let wc = 0.0017 * lp(0.3, 1.0, near)
+        let k = mx(ramp(wa, wa * 0.25, da), mx(ramp(wb, wb * 0.2, db) * lp(0.55, 0.95, near), ramp(wc, wc * 0.1, dc) * lp(0.15, 0.7, near)))
+        let d = mn(da, mn(db + 0.004, dc + 0.010)); let f = fb(247u32, u, v, 36u32, 5u32)
+        r.push(cl(k + sr)); g.push(p.id); b.push(1.0 - std.f32.exp(-d * 26.0)); a.push(f)
+    } }
+    stretch(mut b, 0.0005); stretch(mut a, 0.001); pack(dir, "crack", r, g, b, a)
+}
+// ------------------------------------------------------------------ sprites
+priv fn puff(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let z = Vec.filled<f32>(262144, 0.0f32)
+    for i in 0..120 {
+        let ring = sq(rn(251u32, i, 0i32)); let a = rn(251u32, i, 1i32) * TAU; let r = lp(0.095, 0.06, ring) * lp(0.6, 1.45, pw(rn(251u32, i, 2i32), 1.5)); let far = ring * (0.40 - r * 0.8); let cx = 0.5 + cs(a) * far; let cy = 0.5 + sn(a) * far; let cz = sq(0.34 * 0.34 - far * far) * lp(0.75, 0.95, rn(251u32, i, 3i32))
+        for y in 0..512 { for x in 0..512 { let dx = (x.to_f32() + 0.5) / 512.0 - cx; let dy = (y.to_f32() + 0.5) / 512.0 - cy; let d = r * r - dx * dx - dy * dy; if d > 0.0 { let j = y * 512 + x; let h = cz + std.f32.sqrt(d); let k = 0.022f32; let o = z[j]; let m = mx(k - ab(o - h), 0.0) / k; z[j] = mx(o, h) + m * m * k * 0.25 } } }
+    }
+    let f = bloodshot.Field2D { w: 512u32, h: 512u32, data: z }; let s = f.blur_gaussian(2.2, .Clamp); let wide = f.blur_gaussian(7.0, .Clamp)
+    let h = grid(|u, v| { let n = fb(252u32, u, v, 9u32, 6u32) - 0.5; let a = s.sample(u, v, .Clamp, .Bilinear); let b = wide.sample(u, v, .Clamp, .Bilinear); mx(0.0, a * 0.8 + b * 0.2 + n * 0.030 * ramp(0.0, 0.12, b)) })
+    let o: Vec<u8> = Vec.with_capacity<u8>(1048576)
+    for y in 0..512 { for x in 0..512 {
+        let i = y * 512 + x; let u = (x.to_f32() + 0.5) / 512.0; let v = (y.to_f32() + 0.5) / 512.0; let xl = if x > 1 { x - 2 } else { 0 }; let xr = mn((x + 2).to_f32(), 511.0).to_u64(); let yt = if y > 1 { y - 2 } else { 0 }; let yb = mn((y + 2).to_f32(), 511.0).to_u64()
+        let gx = (h[y * 512 + xr] - h[y * 512 + xl]) * 128.0 * 0.75; let gy = (h[yb * 512 + x] - h[yt * 512 + x]) * 128.0 * 0.75; let k = 1.0 / std.f32.sqrt(1.0 + gx * gx + gy * gy); let d = sq((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5))
+        let al = ramp(0.03, 0.27, h[i] + (fb(253u32, u, v, 12u32, 5u32) - 0.5) * 0.20) * ramp(0.49, 0.36, d)
+        o.push(b8(0.5 - 0.5 * gx * k)); o.push(b8(0.5 + 0.5 * gy * k)); o.push(b8(h[i] / 0.46)); o.push(b8(al))
+    } }
+    put(dir, "puff", 512, 512, o)
+}
+priv fn ember(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let o: Vec<u8> = []
+    for y in 0..256 { for x in 0..256 {
+        let u = (x.to_f32() + 0.5) / 128.0 - 1.0; let v = (y.to_f32() + 0.5) / 128.0 - 1.0; let n = fb(261u32, u * 0.5 + 0.5, v * 0.5 + 0.5, 5u32, 5u32) - 0.5; let d = sq(u * u + v * v); let a = std.f32.atan2(v, u); let q = d * (1.0 + n * 0.8 + 0.08 * sn(a * 2.0 + 1.0) + 0.04 * sn(a * 3.0))
+        let core = ramp(0.30, 0.03, q); let crust = ramp(0.45, 0.85, fb(262u32, u * 0.5 + 0.5, v * 0.5 + 0.5, 18u32, 4u32)) * core; let halo = pw(cl(1.0 - d), 3.2) * 0.62; let hot = cl(core + halo * 0.6 - crust * 0.45)
+        let c = mixc(mixc(C3 { r: 0.55, g: 0.03, b: 0.004 }, C3 { r: 1.0, g: 0.28, b: 0.03 }, hot * 1.8), C3 { r: 1.0, g: 0.86, b: 0.52 }, ramp(0.55, 1.0, hot))
+        o.push(b8(srgb(c.r))); o.push(b8(srgb(c.g))); o.push(b8(srgb(c.b))); o.push(b8(mx(core * (1.0 - crust * 0.15), halo) * ramp(1.0, 0.86, d)))
+    } }
+    put(dir, "ember", 256, 256, o)
+}
+/// Thrown water: drops that run together near the middle and come apart further out.
+priv fn splash(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let h = Vec.filled<f32>(262144, 0.0f32)
+    for i in 0..420 {
+        let arm = rn(271u32, i % 31, 9i32) * TAU; let a = if i % 2 == 0 { rn(271u32, i, 0i32) * TAU } else { arm + (rn(271u32, i, 0i32) + rn(271u32, i, 5i32) - 1.0) * 0.32 }; let q = pw(rn(271u32, i, 1i32), 0.9); let far = 0.02 + 0.42 * q
+        let r = lp(0.017, 0.0022, pw(q, 0.55)) * lp(0.5, 1.45, pw(rn(271u32, i, 2i32), 2.0)); let long = lp(1.0, 2.6, rn(271u32, i, 3i32) * rn(271u32, i, 4i32)) + 1.2 * (1.0 - q); let ca = cs(a); let sa = sn(a); let cx = 0.5 + ca * far; let cy = 0.5 + sa * far
+        for y in 0..512 { let dy = (y.to_f32() + 0.5) / 512.0 - cy; if ab(dy) > 0.12 { continue }; for x in 0..512 { let dx = (x.to_f32() + 0.5) / 512.0 - cx; if ab(dx) > 0.12 { continue }
+            let p = (dx * ca + dy * sa) / long; let o = dy * ca - dx * sa; let d = (p * p + o * o) / (r * r); let k = cl(1.0 - d / 5.5); let j = y * 512 + x; h[j] = h[j] + k * k * k * 1.7 } }
+    }
+    let f = bloodshot.Field2D { w: 512u32, h: 512u32, data: h }; let o: Vec<u8> = []
+    for y in 0..512 { for x in 0..512 {
+        let u = (x.to_f32() + 0.5) / 512.0; let v = (y.to_f32() + 0.5) / 512.0; let d = sq((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5)); let n = fb(273u32, u, v, 16u32, 5u32); let e = 0.004f32
+        let k = f.sample(u, v, .Clamp, .Bilinear); let body = 1.0 - std.f32.exp(-k * 0.9); let gx = f.sample(u + e, v, .Clamp, .Bilinear) - f.sample(u - e, v, .Clamp, .Bilinear); let gy = f.sample(u, v + e, .Clamp, .Bilinear) - f.sample(u, v - e, .Clamp, .Bilinear); let g = 1.0 / std.f32.sqrt(1.0 + (gx * gx + gy * gy) * 1.6)
+        let lit = cl(0.70 + (-gx * -0.5 + gy * 0.8) * g * 0.5); let glint = pw(cl((gx * 0.5 + gy * 0.8) * g), 3.0); let edge = 1.0 - g; let hole = ramp(0.62, 0.74, fb(274u32, u, v, 22u32, 4u32)) * ramp(0.02, 0.10, d) * ramp(0.26, 0.12, d)
+        let film = ramp(0.36, 0.62, k + (n - 0.5) * 0.35) * lp(1.0, 0.35, hole); let mist = pw(cl(1.0 - d * 2.2), 2.4) * n * 0.55; let al = cl(mx(film * lp(0.45, 1.0, mx(edge, body * 0.8)), mist)) * ramp(0.5, 0.45, d)
+        let shade = cl(0.52 + lit * 0.45 + glint * 0.4 + (n - 0.5) * 0.16); o.push(b8(shade * 0.95)); o.push(b8(shade * 0.985)); o.push(b8(shade * 1.02)); o.push(b8(al))
+    } }
+    put(dir, "splash", 512, 512, o)
+}
+
+pub fn make(dir: str, name: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    if name == "pahoehoe" { emit(dir, name, pahoehoe(), 1.0, 0.45); return true }
+    if name == "aa" { emit(dir, name, aa(), 1.35, 0.5); return true }
+    if name == "basalt" { emit(dir, name, basalt(), 1.0, 0.45); return true }
+    if name == "blacksand" { emit(dir, name, blacksand(), 1.0, 0.35); return true }
+    if name == "soil" { emit(dir, name, soil(), 0.9, 0.5); return true }
+    if name == "turf" { emit(dir, name, turf(), 0.8, 0.6); return true }
+    if name == "litter" { emit(dir, name, litter(), 0.9, 0.55); return true }
+    if name == "coralrock" { emit(dir, name, coralrock(), 0.9, 0.45); return true }
+    if name == "bark" { emit(dir, name, bark(), 0.8, 0.5); return true }
+    if name == "wood" { emit(dir, name, wood(), 1.0, 0.4); return true }
+    if name == "thatch" { emit(dir, name, thatch(), 0.8, 0.6); return true }
+    if name == "weave" { emit(dir, name, weave(), 1.0, 0.45); return true }
+    if name == "noise" { noise(dir); return true }
+    if name == "waves" { waves(dir); return true }
+    if name == "caustics" { caustics(dir); return true }
+    if name == "foam" { foam(dir); return true }
+    if name == "crack" { crack(dir); return true }
+    if name == "puff" { puff(dir); return true }
+    if name == "ember" { ember(dir); return true }
+    if name == "splash" { splash(dir); return true }
+    false
+}

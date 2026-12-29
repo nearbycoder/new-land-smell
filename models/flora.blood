@@ -1,0 +1,248 @@
+/// The big green things: palms, koa, banyan, flame tree, tree fern, what the fire left, and the first sprout.
+/// Nothing here moves on its own node (the wind is in the shader), so every part sits on `root`.
+namespace bloodshot.nls
+
+/// A mesh that is coloured corner by corner while it is being made, so a leaf can know its own base from its own tip.
+priv struct Flora { mesh: bloodshot.Mesh3D, dye: Vec<u32> = [] }
+priv fn flora() -> Flora { Flora { mesh: bloodshot.Mesh3D {} } }
+priv fn Flora.corner(mut g: Flora, p: bloodshot.V3, n: bloodshot.V3, c: u32) -> u32 { let i = g.mesh.positions.len().to_u32(); g.mesh.positions.push(p); g.mesh.normals.push(n); g.mesh.uvs.push(bloodshot.UV3D { u: 0.0, v: 0.0 }); g.dye.push(c); i }
+priv fn Flora.tri(mut g: Flora, a: u32, b: u32, c: u32) { g.mesh.indices.push(a); g.mesh.indices.push(b); g.mesh.indices.push(c) }
+priv fn Flora.into(move g: Flora, mut m: Model, mat: str) { if g.mesh.indices.len() > 0 { m.parts.push(Part { node: "root", mat: mat.clone(), mesh: move g.mesh, dye: move g.dye }) } }
+
+priv const UP: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 1.0, z: 0.0 }
+priv fn chan(a: u32, b: u32, s: u32, t: f32) -> u32 { let x = ((a >> s) & 255u32).to_f32(); let y = ((b >> s) & 255u32).to_f32(); mx(0.0, mn(255.0, x + (y - x) * t + 0.5)).to_u32() << s }
+priv fn blend(a: u32, b: u32, t: f32) -> u32 { let k = mx(0.0, mn(1.0, t)); chan(a, b, 0u32, k) | chan(a, b, 8u32, k) | chan(a, b, 16u32, k) | 0xFF000000u32 }
+/// A colour from a row of them, 0..1.
+priv fn grad(c: [u32], t: f32) -> u32 { let x = mx(0.0, mn(0.9999, t)) * (c.len - 1).to_f32(); let i = x.to_u64(); blend(c[i], c[i + 1], x - i.to_f32()) }
+priv fn fl_wild(i: u64) -> bloodshot.V3 { v(rnd(i * 3 + 1) * 2.0 - 1.0, rnd(i * 3 + 2) * 2.0 - 1.0, rnd(i * 3 + 3) * 2.0 - 1.0) }
+priv fn fl_at(r: [f32], t: f32) -> f32 { let x = mx(0.0, mn(0.9999, t)) * (r.len - 1).to_f32(); let i = x.to_u64(); r[i] + (r[i + 1] - r[i]) * (x - i.to_f32()) }
+
+/// A leaf of four corners, bent across its widest place so that it hangs. `both` gives it an underside too.
+priv fn Flora.leaf(mut g: Flora, base: bloodshot.V3, a: bloodshot.V3, tip: bloodshot.V3, b: bloodshot.V3, face: bloodshot.V3, nb: bloodshot.V3, nt: bloodshot.V3, c0: u32, c1: u32, c2: u32, both: bool) {
+    let q = a.sub(base).cross(b.sub(base)); let l = a; let r = b; if q.dot(face) < 0.0 { l = b; r = a }
+    let f1 = l.sub(base).cross(r.sub(base)).unit(); let f2 = tip.sub(l).cross(r.sub(l)).unit(); let n0 = with(nb, f1); let n1 = with(with(nb.add(nt).unit(), f1), f2); let n2 = with(nt, f2)
+    let i = g.corner(base, n0, c0); let j = g.corner(l, n1, c1); let k = g.corner(r, n1, c1); let t = g.corner(tip, n2, c2); g.tri(i, j, k); g.tri(j, t, k)
+    if both { let off = f1.add(f2).unit().mul(-0.003); let d = nt.mul(0.42).sub(f1.add(f2).unit().mul(0.75)).unit(); let d1 = with(d, f1.mul(-1.0)); let d2 = with(d, f2.mul(-1.0)); let dm = with(d1, f2.mul(-1.0)); let sh = 0xFF142810u32; let i2 = g.corner(base.add(off), d1, blend(c0, sh, 0.32)); let j2 = g.corner(l.add(off), dm, blend(c1, sh, 0.26)); let k2 = g.corner(r.add(off), dm, blend(c1, sh, 0.26)); let t2 = g.corner(tip, d2, blend(c2, sh, 0.15)); g.tri(i2, k2, j2); g.tri(j2, k2, t2) }
+}
+/// The same with three corners, for things that are only ever seen from far away.
+priv fn Flora.spike(mut g: Flora, a: bloodshot.V3, tip: bloodshot.V3, b: bloodshot.V3, face: bloodshot.V3, nb: bloodshot.V3, nt: bloodshot.V3, c0: u32, c2: u32) {
+    let l = a; let r = b; if a.sub(tip).cross(b.sub(tip)).dot(face) > 0.0 { l = b; r = a }; let f = tip.sub(l).cross(r.sub(l)).unit(); let i = g.corner(l, with(nb, f), c0); let t = g.corner(tip, with(nt, f), c2); let k = g.corner(r, with(nb, f), c0); g.tri(i, t, k)
+    let o = f.mul(-0.004); let d = with(nt.mul(0.4).sub(f.mul(0.75)).unit(), f.mul(-1.0)); let i2 = g.corner(l.add(o), d, blend(c0, 0xFF142810u32, 0.3)); let t2 = g.corner(tip, d, blend(c2, 0xFF142810u32, 0.15)); let k2 = g.corner(r.add(o), d, blend(c0, 0xFF142810u32, 0.3)); g.tri(i2, k2, t2)
+}
+/// A borrowed normal, turned just enough to be on the same side as the face it lights.
+priv fn with(n: bloodshot.V3, f: bloodshot.V3) -> bloodshot.V3 { let d = n.dot(f); if d < 0.12 { n.add(f.mul(0.14 - d)).unit() } else { n } }
+/// A pipe through points, as thick at each as it says, a little lumpy, painted by place, normal and how far along.
+priv fn Flora.tube(mut g: Flora, pts: [bloodshot.V3], rad: [f32], sides: u64, rings: u64, rough: f32, shut: bool, paint: (bloodshot.V3, bloodshot.V3, f32) -> u32) {
+    let first = g.mesh.positions.len().to_u32(); let side = v(1.0, 0.13, 0.07); let s = sides.to_u32(); let tan = UP; let end = pts[0]
+    for j in 0..(rings + 1) {
+        let t = j.to_f32() / rings.to_f32(); let c = along(pts, t); tan = along(pts, mn(1.0, t + 0.02)).sub(along(pts, mx(0.0, t - 0.02))).unit(); side = side.sub(tan.mul(side.dot(tan))).unit(); let q = tan.cross(side); let r = fl_at(rad, t); end = c; let slope = (fl_at(rad, mx(0.0, t - 0.1)) - fl_at(rad, mn(1.0, t + 0.1))) * 0.9
+        for i in 0..sides { let a = i.to_f32() * 6.2831853 / sides.to_f32(); let n = side.mul(cs(a)).add(q.mul(sn(a))); let p = c.add(n.mul(r)); let k = 1.0 + rough * fuzz(p.add(v(0.0, p.y * -0.6, 0.0)), 7.0 / (0.3 + r * 3.0)) + rough * 0.7 * (if i % 2 == 0 { 0.5 } else { -0.5 }); let w = c.add(n.mul(r * k)); let nn = n.add(tan.mul(slope)).unit(); g.corner(w, nn, paint(w, nn, t)) }
+    }
+    for j in 0..rings { for i in 0..sides { let a = first + j.to_u32() * s + i.to_u32(); let b = first + j.to_u32() * s + ((i + 1) % sides).to_u32(); g.tri(a, b, b + s); g.tri(a, b + s, a + s) } }
+    if shut { let r = fl_at(rad, 1.0); let tip = g.corner(end.add(tan.mul(r * 0.7)), tan, paint(end, tan, 1.0)); let k = first + rings.to_u32() * s; for i in 0..sides { g.tri(k + i.to_u32(), k + ((i + 1) % sides).to_u32(), tip) } }
+}
+/// A little round thing (20 faces), stretched.
+priv fn Flora.pip(mut g: Flora, c: bloodshot.V3, r: bloodshot.V3, n: u32, paint: (bloodshot.V3, bloodshot.V3) -> u32) {
+    let o = bloodshot.Mesh3D.icosphere(1.0, n); let k = g.mesh.positions.len().to_u32()
+    for i in 0..o.positions.len() { let q = o.positions[i]; let p = c.add(v(q.x * r.x, q.y * r.y, q.z * r.z)); let nn = v(q.x / r.x, q.y / r.y, q.z / r.z).unit(); g.corner(p, nn, paint(p, nn)) }
+    for i in o.indices { g.mesh.indices.push(k + i) }
+}
+
+// ------------------------------------------------------------------ palms
+priv const PALM: [u32; 5] = [0xFF16381Au32, 0xFF2A6424u32, 0xFF4E9130u32, 0xFF9DBB3Cu32, 0xFFF0CF55u32]
+priv const DRY: [u32; 5] = [0xFF4A3018u32, 0xFF7A5226u32, 0xFFA87A3Au32, 0xFFC99C52u32, 0xFFE2C07Au32]
+priv const YOUNG: [u32; 5] = [0xFF1F4C1Eu32, 0xFF3F842Au32, 0xFF74AE36u32, 0xFFB4CC48u32, 0xFFF4DE70u32]
+@derive(Copy)
+priv struct Frond { from: bloodshot.V3, az: f32, rise: f32, fall: f32, len: f32, wide: f32, pairs: u64, roll: f32, dull: f32 }
+
+priv fn rib_at(p: [bloodshot.V3], tt: [bloodshot.V3], s: f32) -> (bloodshot.V3, bloodshot.V3) { let x = mx(0.0, mn(0.9999, s)) * (p.len - 1).to_f32(); let i = x.to_u64(); let u = x - i.to_f32(); (p[i].add(p[i + 1].sub(p[i]).mul(u)), tt[i].add(tt[i + 1].sub(tt[i]).mul(u)).unit()) }
+/// One frond: a rib that leaves the crown at `rise` and bends to `fall` (degrees), with leaflets that fold down from it.
+priv fn Flora.frond(mut g: Flora, mut rib: Flora, f: Frond, heart: bloodshot.V3, c: [u32], seed: u64, far: bool) {
+    let out = v(sn(f.az), 0.0, cs(f.az)); let flat = v(cs(f.az), 0.0, -sn(f.az)); let n = 16u64; let p: Vec<bloodshot.V3> = []; let q = f.from; let tt: Vec<bloodshot.V3> = []
+    for i in 0..(n + 1) { let s = i.to_f32() / n.to_f32(); let e = (f.rise + (f.fall - f.rise) * std.f32.pow(s, 1.15)) * 0.0174533; let t = out.mul(cs(e)).add(UP.mul(sn(e))).add(flat.mul(f.roll * s * 0.5)).unit(); p.push(q); tt.push(t); q = q.add(t.mul(f.len / n.to_f32())) }
+    if !far { // the rib: three sided, thick where it leaves the trunk, gone at the tip
+        let k = rib.mesh.positions.len().to_u32(); let segs = 4u64
+        for j in 0..segs { let s = j.to_f32() / segs.to_f32() * 0.94; let (a, t) = rib_at(p.view_of(), tt.view_of(), s); let sd = t.cross(UP).unit().mul(-1.0); let up = t.cross(sd).unit(); if up.y < 0.0 { up = up.mul(-1.0) }; let w = 0.052 * (1.0 - s) * (1.0 + 0.9 * ramp(0.25, 0.0, s)) + 0.006; let col = blend(blend(0xFF8A8A3Au32, 0xFFC8B45Au32, s), c[0], 0.15 + 0.3 * f.dull); let nn = up.mul(0.5).add(a.sub(heart).unit().mul(0.5)).unit()
+            rib.corner(a.add(up.mul(w * 0.75)), nn, col); rib.corner(a.add(sd.mul(w)).sub(up.mul(w * 0.35)), nn.mul(0.2).add(sd.mul(0.8)).sub(up.mul(0.6)).unit(), blend(col, 0xFF2A3A18u32, 0.45)); rib.corner(a.sub(sd.mul(w)).sub(up.mul(w * 0.35)), nn.mul(0.2).sub(sd.mul(0.8)).sub(up.mul(0.6)).unit(), blend(col, 0xFF2A3A18u32, 0.45)) }
+        let (e, et) = rib_at(p.view_of(), tt.view_of(), 1.0); let tip = rib.corner(e, et, c[4])
+        // which way round: found by asking the first face
+        let a = rib.mesh.positions[k.to_u64()]; let b = rib.mesh.positions[(k + 1u32).to_u64()]; let d = rib.mesh.positions[(k + 4u32).to_u64()]; let mid = a.add(b).add(rib.mesh.positions[(k + 2u32).to_u64()]).mul(0.3333); let good = b.sub(a).cross(d.sub(a)).dot(a.add(b).mul(0.5).sub(mid)) > 0.0
+        for j in 0..segs { for i in 0..3 { let i0 = k + (j * 3 + i).to_u32(); let i1 = k + (j * 3 + (i + 1) % 3).to_u32(); if j + 1 < segs { if good { rib.tri(i0, i1, i1 + 3u32); rib.tri(i0, i1 + 3u32, i0 + 3u32) } else { rib.tri(i1, i0, i1 + 3u32); rib.tri(i1 + 3u32, i0, i0 + 3u32) } } else { if good { rib.tri(i0, i1, tip) } else { rib.tri(i1, i0, tip) } } } }
+    }
+    for i in 0..f.pairs { for z in [-1.0f32, 1.0f32] {
+        let sd0 = seed * 131 + i * 2 + (if z > 0.0 { 1u64 } else { 0u64 }); let s = (if far { 0.0 } else { 0.13 }) + (if far { 0.99 } else { 0.86 }) * (i.to_f32() + 0.25 + 0.12 * z) / f.pairs.to_f32(); let (a, t) = rib_at(p.view_of(), tt.view_of(), s); let side = t.cross(UP).unit().mul(z); let up = side.cross(t).unit(); if up.y < 0.0 { up = up.mul(-1.0) }; if f.rise < -60.0 { up = out }
+        let shape = std.f32.sqrt(mx(0.0, 1.0 - std.f32.pow(std.f32.abs(s - 0.42) / 0.62, 2.2))); let l = f.wide * (0.24 + 0.80 * shape) * (0.88 + 0.24 * rnd(sd0)); let ahead = 0.42 + 0.75 * s; let w = f.len / f.pairs.to_f32() * (if far { 1.05 } else { 1.12 }) * (0.55 + 0.5 * shape)
+        let d = side.add(t.mul(ahead)).add(up.mul(0.26 - 0.10 * f.dull)).unit(); let mid = a.add(d.mul(l * 0.42)); let sag = 0.55 + 0.45 * rnd(sd0 + 7) + 0.35 * f.dull; let d2 = side.mul(0.80).add(t.mul(ahead * 0.95)).add(UP.mul(-sag)).unit(); let tip = mid.add(d2.mul(l * 0.62)); let ax = t.sub(d.mul(t.dot(d) * 0.75)).unit().mul(w * 0.5)
+        let glow = a.sub(heart).unit(); let nb = up.mul(0.75).add(glow.mul(0.35)).unit(); let nt = up.mul(0.42).add(glow.mul(0.35)).add(side.mul(0.42)).add(v(0.0, 0.12, 0.0)).unit(); let j = 0.10 * (rnd(sd0 + 3) - 0.5) - 0.16 * f.dull
+        if far { let e = t.mul(f.len / f.pairs.to_f32() * 0.52); g.spike(a.sub(e), tip, a.add(e), up, nb, nt, grad(c, 0.10 + 0.34 * s + j), grad(c, 0.52 + 0.40 * s + j)); continue }
+        g.leaf(a.sub(d.mul(0.012)), mid.sub(ax), tip, mid.add(ax), up, nb, nt, grad(c, 0.06 + 0.30 * s + j), grad(c, 0.30 + 0.34 * s + j), grad(c, 0.62 + 0.40 * s + j), true)
+    } }
+    if !far { let (a, t) = rib_at(p.view_of(), tt.view_of(), 0.95); let side = t.cross(UP).unit(); let up = side.cross(t).unit(); if up.y < 0.0 { up = up.mul(-1.0) }; let l = f.wide * 0.52; g.leaf(a, a.add(t.mul(l * 0.4)).add(side.mul(0.045)), a.add(t.mul(l)).add(v(0.0, -0.10 * l, 0.0)), a.add(t.mul(l * 0.4)).sub(side.mul(0.045)), up, up, up.add(t.mul(0.5)).unit(), grad(c, 0.4), grad(c, 0.7), grad(c, 1.0), true) }
+}
+/// A ringed trunk: each year's growth is a cup sitting in the one below.
+priv fn Flora.ringed(mut g: Flora, pts: [bloodshot.V3], rad: [f32], years: u64, sides: u64) {
+    let side = v(1.0, 0.0, 0.2)
+    for j in 0..years {
+        for part in 0..2 {
+            let t0 = (j.to_f32() + (if part == 0 { 0.0 } else { 0.86 })) / years.to_f32(); let t1 = (j.to_f32() + (if part == 0 { 0.86 } else { 1.0 })) / years.to_f32(); let base = g.mesh.positions.len().to_u32(); let s = sides.to_u32(); let hue = rnd(j * 17 + 5)
+            for e in 0..2 {
+                let t = if e == 0 { t0 } else { t1 }; let c = along(pts, t); let tan = along(pts, mn(1.0, t + 0.03)).sub(along(pts, mx(0.0, t - 0.03))).unit(); side = side.sub(tan.mul(side.dot(tan))).unit(); let q = tan.cross(side); let lip = (part + e) == 1; let r = fl_at(rad, t) * (if lip { 1.09 } else { 0.93 })
+                for i in 0..sides {
+                    let a = i.to_f32() * 6.2831853 / sides.to_f32() + 0.35 * j.to_f32() * 0.0; let n = side.mul(cs(a)).add(q.mul(sn(a))); let w = c.add(n.mul(r)).add(tan.mul(if lip { 0.022 * sn(a * 2.0 + j.to_f32() * 1.9) } else { 0.0 })); let nn = n.add(tan.mul(if part == 0 { -0.12 } else { 1.1 })).unit()
+                    let pale = blend(0xFF8C7A62u32, 0xFFC2B08Eu32, 0.35 * hue + 0.65 * ramp(0.1, 0.8, t)); let dark = blend(0xFF4A3C2Cu32, 0xFF6E5C46u32, t); let col = if part == 0 && e == 1 { pale } else if part == 0 { blend(dark, pale, 0.30) } else if e == 0 { blend(pale, 0xFFDCCBA6u32, 0.4) } else { dark }
+                    g.corner(w, nn, blend(blend(col, 0xFF5E7038u32, 0.55 * ramp(0.16, 0.0, t) * ramp(-0.4, 0.6, fuzz(w, 5.0))), 0xFF3A3020u32, 0.55 * ramp(0.10, -0.02, t)))
+                }
+            }
+            for i in 0..sides { let a = base + i.to_u32(); let b = base + ((i + 1) % sides).to_u32(); g.tri(a, b, b + s); g.tri(a, b + s, a + s) }
+        }
+    }
+}
+priv fn palm_make(name: str, pts: [bloodshot.V3], rad: [f32], fronds: u64, len: f32, nuts: u64, seed: u64, far: bool) -> Model {
+    let m = Model { name: name.clone() }; let wood = flora(); let leaves = flora(); let rib = flora(); let nut = flora(); let top = pts[pts.len - 1]; let lean = top.sub(pts[pts.len - 2]).unit(); let heart = top.add(v(0.0, -0.55, 0.0))
+    if far { wood.tube(pts, rad, 5u64, 3u64, 0.0, true, |q, n, t| blend(0xFF6E5C46u32, 0xFFB09E7Eu32, t)) } else { wood.ringed(pts, rad, 10u64, 7u64); let r = rad[rad.len - 1]; wood.pip(top.add(lean.mul(0.02)), v(r * 1.55, r * 1.9, r * 1.55), 0u32, |q, n| blend(0xFF6A5430u32, 0xFF9AA048u32, ramp(-0.2, 0.7, n.y))) }
+    for i in 0..fronds {
+        let s = seed * 40 + i; let k = i.to_f32() / fronds.to_f32(); let az = i.to_f32() * 2.39996 + 0.5 * (rnd(s) - 0.5) + seed.to_f32(); let rise = 76.0 - 66.0 * k + 8.0 * rnd(s + 1); let fall = -10.0 - 54.0 * std.f32.pow(k, 0.7) - 8.0 * rnd(s + 2); let l = len * (0.80 + 0.24 * sn(3.14159 * mn(1.0, k + 0.18))) * (0.94 + 0.12 * rnd(s + 3))
+        let from = top.add(lean.mul(0.16 - 0.16 * k)).add(v(sn(az), 0.0, cs(az)).mul(0.05 + 0.05 * k))
+        leaves.frond(mut rib, Frond { from, az, rise, fall, len: l, wide: 0.40 * len * 0.92, pairs: if far { 5u64 } else { 10u64 }, roll: 0.5 * (rnd(s + 4) - 0.5), dull: 0.35 * ramp(0.5, 1.0, k) }, heart, PALM, s, far)
+    }
+    if !far {
+        let dry = flora(); let az = seed.to_f32() * 2.1 + 0.7; for i in 0..2 { let a = az + i.to_f32() * 2.5; dry.frond(mut rib, Frond { from: top.add(lean.mul(-0.10)).add(v(sn(a), 0.0, cs(a)).mul(0.10)), az: a, rise: -38.0 - 14.0 * i.to_f32(), fall: -88.0, len: len * 0.66, wide: len * 0.24, pairs: 6u64, roll: 0.3, dull: 0.6 }, heart, DRY, seed * 40 + 30 + i, false) }; dry.into(mut m, "palm")
+        for i in 0..nuts { let a = i.to_f32() * 6.28318 / nuts.to_f32() + seed.to_f32(); let c = top.add(lean.mul(-0.25 - 0.09 * rnd(i + seed * 9))).add(v(sn(a), 0.0, cs(a)).mul(0.215)); let green = i % 3 == 1; nut.pip(c, v(0.128, 0.150, 0.128), 0u32, |q, n| if green { blend(0xFF5C7A2Au32, 0xFFB8C452u32, ramp(-0.6, 0.9, n.y)) } else { blend(0xFF3C2414u32, 0xFFA86E36u32, ramp(-0.6, 0.9, n.y)) }) }
+    }
+    wood.into(mut m, "bark"); rib.into(mut m, "palm"); leaves.into(mut m, "palm"); nut.into(mut m, "fruit"); m
+}
+/// The postcard palm: nearly straight, with a lazy S in it.
+pub fn palm1(far: bool) -> Model { palm_make(if far { "palm1_far" } else { "palm1" }, [v(0.0, -0.40, 0.0), v(0.03, 0.05, 0.02), v(0.16, 1.15, 0.06), v(0.14, 2.35, 0.05), v(-0.04, 3.45, 0.0), v(-0.10, 4.25, -0.03)], [0.36, 0.30, 0.185, 0.155, 0.135, 0.125], if far { 9u64 } else { 11u64 }, if far { 2.05 } else { 1.95 }, 5u64, 1u64, far) }
+/// The one that leans out over the water to look at itself.
+pub fn palm2(far: bool) -> Model { palm_make(if far { "palm2_far" } else { "palm2" }, [v(-0.30, -0.42, 0.0), v(-0.12, 0.0, 0.0), v(0.46, 0.72, 0.05), v(1.12, 1.62, 0.10), v(1.62, 2.66, 0.08), v(1.86, 3.62, 0.04)], [0.38, 0.32, 0.20, 0.16, 0.14, 0.125], if far { 9u64 } else { 11u64 }, if far { 1.95 } else { 1.85 }, 6u64, 4u64, far) }
+/// A coconut that has made up its mind: a husk, a stub of trunk and a shuttlecock of bright fronds.
+pub fn palm_young() -> Model {
+    let m = Model { name: "palm_young" }; let wood = flora(); let leaves = flora(); let rib = flora(); let top = v(0.02, 0.42, 0.0)
+    wood.ringed([v(0.0, -0.40, 0.0), v(0.0, 0.0, 0.0), v(0.01, 0.22, 0.0), top], [0.15, 0.17, 0.13, 0.085], 4u64, 7u64); wood.pip(v(0.17, 0.05, 0.10), v(0.17, 0.13, 0.14), 1u32, |q, n| blend(blend(0xFF4A2E18u32, 0xFFA87440u32, ramp(-0.5, 0.9, n.y)), 0xFF6A8038u32, 0.5 * ramp(0.2, 0.8, fuzz(q, 9.0))))
+    for i in 0..9 { let k = i.to_f32() / 9.0; let az = i.to_f32() * 2.39996 + 0.3; leaves.frond(mut rib, Frond { from: top.add(v(sn(az), 0.0, cs(az)).mul(0.03)), az, rise: 84.0 - 42.0 * k, fall: 18.0 - 66.0 * k, len: 1.18 + 0.22 * rnd(i + 3), wide: 0.52, pairs: 7u64, roll: 0.4 * (rnd(i + 80) - 0.5), dull: 0.0 }, top.add(v(0.0, -0.3, 0.0)), YOUNG, i + 900, false) }
+    wood.into(mut m, "bark"); rib.into(mut m, "palm"); leaves.into(mut m, "palm"); m
+}
+
+// ------------------------------------------------------------------ crowns
+@derive(Copy)
+priv struct Crown { flat: f32, each: u64, leaf: f32, plump: f32, core: u32, low: f32, high: f32, seed: u64, skirt: f32 }
+priv fn lost(p: bloodshot.V3, at_: [bloodshot.V3], r: [f32], me: u64, flat: f32, k: f32) -> bool { for c in 0..at_.len { if c != me { let d = p.sub(at_[c]); if v(d.x, d.y / flat, d.z).length() < r[c] * k { return true } } }; false }
+priv fn tone(k: Crown, p: bloodshot.V3, up: f32) -> f32 { 0.52 * ramp(k.low, k.high, p.y) + 0.36 * (up * 0.5 + 0.5) + 0.11 * fuzz(p, 2.3) }
+/// Clouds of leaves. Each cloud is a dark lumpy cushion with leaves standing off it, lit as one soft volume. Whatever another cloud would hide is left out.
+priv fn Flora.crown(mut g: Flora, mut bloom: Flora, at_: [bloodshot.V3], r: [f32], k: Crown, c: [u32], flower: [u32], flowers: f32) {
+    let mid = v(0.0, 0.0, 0.0); for p in at_ { mid = mid.add(p) }; mid = mid.mul(1.0 / at_.len.to_f32()).add(v(0.0, -0.9, 0.0)); let far = k.core == 0u32; let segs = 6u64
+    for b in 0..at_.len {
+        // the cushion: a pole, a shoulder, a ragged rim with twice as many points, and a belly. Every face has a tone of its own, so what shows between leaves is more leaves.
+        let q: Vec<bloodshot.V3> = [at_[b].add(v(0.0, k.flat * r[b] * (if far { 0.96 } else { 0.86 }), 0.0))]; let size = if far { 1.08 } else { 0.93 }
+        for i in 0..segs { let a = (i.to_f32() + b.to_f32() * 0.37) * 6.2831853 / segs.to_f32(); let e = 0.64 * size * (0.92 + 0.18 * rnd(b * 90 + i * 7 + 5)); q.push(at_[b].add(v(sn(a) * e, (0.68 + 0.12 * (rnd(b * 40 + i) - 0.5)) * k.flat * size, cs(a) * e).mul(r[b]))) }
+        for i in 0..(segs * 2) { let a = (i.to_f32() * 0.5 + b.to_f32() * 0.37) * 6.2831853 / segs.to_f32(); let point = i % 2 == 1; let e = size * (if point { 1.02 } else { 0.86 }) * (0.94 + 0.12 * rnd(b * 90 + i * 7 + 11)); q.push(at_[b].add(v(sn(a) * e, (if point { -0.10 } else { 0.10 }) * k.flat, cs(a) * e).mul(r[b]))) }
+        q.push(at_[b].add(v(0.0, -0.42 * k.flat * r[b], 0.0))); let last = q.len() - 1; let hid: Vec<bool> = []; for p in q { hid.push(lost(p, at_, r, b, k.flat, 0.78)) }
+        let faces: Vec<u64> = []; let rim = 1 + segs
+        for i in 0..segs { let i1 = (i + 1) % segs; let r0 = rim + i * 2; let r2 = rim + (i * 2 + 2) % (segs * 2); for x in [0u64, 1 + i, 1 + i1, 1 + i, r0, r0 + 1, 1 + i, r0 + 1, 1 + i1, 1 + i1, r0 + 1, r2, last, r0 + 1, r0, last, r2, r0 + 1] { faces.push(x) } }
+        for f in 0..(faces.len() / 3) {
+            let ix: [u64; 3] = [faces[f * 3], faces[f * 3 + 1], faces[f * 3 + 2]]; if hid[ix[0]] && hid[ix[1]] && hid[ix[2]] { continue }
+            let fn_ = q[ix[1]].sub(q[ix[0]]).cross(q[ix[2]].sub(q[ix[0]])).unit(); let own = rnd(b * 211 + f * 3 + k.seed); let ids: Vec<u32> = []
+            for x in ix { let p = q[x]; let d = p.sub(at_[b]); let n = v(d.x, d.y / k.flat, d.z).unit(); let nn = with(n.mul(0.60).add(p.sub(mid).unit().mul(0.45)).add(fn_.mul(if far { 0.45 } else { 0.30 })).unit(), fn_); let h = tone(k, p, n.y) * (if far { 0.86 } else { 0.76 }) - 0.10 + (if far { 0.34 } else { 0.24 }) * (own - 0.5) + (if x >= rim && x < last && (x - rim) % 2 == 1 { 0.12 } else { 0.0 }); let hot = heat(k, p, n.y, flowers, own); let col = grad(c, h); if hot > 0.0 { col = blend(col, grad(flower, h - (if far { -0.06 } else { 0.03 })), mn(1.0, 0.55 + 2.0 * hot)) }; if x == last { col = c[0] }; ids.push(g.corner(p, nn, col)) }
+            g.tri(ids[0], ids[1], ids[2])
+        }
+        // the leaves: laid like shingles, downhill from the top of each cloud, tips lifted
+        let many = (k.each.to_f32() * r[b] * r[b]).to_u64()
+        for i in 0..many {
+            let s = k.seed + b * 1000 + i; let y0 = k.skirt + (1.0 - k.skirt) * std.f32.pow(1.0 - (i.to_f32() + 0.5) / many.to_f32(), 0.74); let w0 = std.f32.sqrt(mx(0.0, 1.0 - y0 * y0)); let a0 = i.to_f32() * 2.39996; let d = v(cs(a0) * w0, y0, sn(a0) * w0).add(fl_wild(s).mul(0.13)).unit()
+            let under = if d.y < 0.0 { 0.62 } else { 1.0 }; let e = 0.90 + 0.12 * rnd(s * 7); let p = at_[b].add(v(d.x, d.y * k.flat * under, d.z).mul(r[b] * e)); if lost(p, at_, r, b, k.flat, 0.90) { continue }
+            let n = v(d.x * k.flat, mx(d.y, 0.05), d.z * k.flat).unit(); let w = fl_wild(s + 77); let t = w.sub(n.mul(w.dot(n))).unit(); let hill = v(d.x, 0.0, d.z); let dir = hill.sub(n.mul(hill.dot(n))).mul(1.15).add(t.mul(0.55)).unit().add(n.mul(if d.y < 0.16 { 0.26 + 0.24 * rnd(s + 9) } else { 0.05 + 0.16 * rnd(s + 9) })).unit(); let ac = dir.cross(n).unit(); let l = k.leaf * (0.78 + 0.46 * rnd(s * 5))
+            let lit = n.mul(0.62).add(p.sub(mid).unit().mul(0.52)).unit(); let nt = lit.add(dir.mul(0.30)).unit(); let root = p.sub(dir.mul(l * 0.30)); let m = root.add(dir.mul(l * 0.44)).add(n.mul(l * 0.08)); let tip = root.add(dir.mul(l)).add(v(0.0, -0.16 * l, 0.0)); let a = ac.mul(l * k.plump * 0.5); let h = tone(k, p, d.y) + 0.13 * (rnd(s + 5) - 0.5)
+            let both = !far && d.y < 0.16
+            if heat(k, p, d.y, flowers, rnd(s + 31)) > 0.0 { bloom.leaf(root.add(n.mul(0.03)), m.sub(a), tip, m.add(a), n, lit, nt, grad(flower, h - 0.22), grad(flower, h + 0.02), grad(flower, h + 0.24), both) } else { g.leaf(root, m.sub(a), tip, m.add(a), n, lit, nt, grad(c, h - 0.17), grad(c, h), grad(c, h + 0.17), both) }
+        }
+    }
+}
+/// Where the blossom is: above nought is in flower.
+priv fn heat(k: Crown, p: bloodshot.V3, up: f32, flowers: f32, luck: f32) -> f32 { if flowers <= 0.0 { return -1.0 }; 0.30 * fuzz(p, 2.6) + 0.50 * up + 0.35 * ramp(k.low, k.high, p.y) + 0.40 * (luck - 0.5) - 1.0 + flowers }
+priv fn barky(q: bloodshot.V3, n: bloodshot.V3, dark: u32, pale: u32) -> u32 { let f = 0.5 + 0.5 * fuzz(v(q.x, q.y * 0.35, q.z), 9.0); let c = blend(dark, pale, 0.65 * f + 0.25 * n.y + 0.10); let g = blend(c, 0xFF66803Au32, 0.60 * ramp(0.75, 0.0, q.y) * ramp(-0.1, 0.7, fuzz(q, 3.7) + 0.4 * n.y)); blend(g, 0xFF2E2418u32, 0.6 * ramp(0.12, -0.12, q.y)) }
+
+/// Koa: a pale leaning trunk that opens like a hand and holds up flat clouds.
+pub fn tree_koa(far: bool) -> Model {
+    let m = Model { name: if far { "tree_koa_far" } else { "tree_koa" } }; let wood = flora(); let g = flora(); let none = flora(); let c: Vec<bloodshot.V3> = []; let r: Vec<f32> = []; let k = [0xFF14322Au32, 0xFF285640u32, 0xFF4B8048u32, 0xFF86AA4Eu32, 0xFFC9CF72u32]
+    if far { for (p, s) in [(v(0.10, 3.82, 0.05), 1.38f32), (v(1.32, 3.45, 0.45), 1.28), (v(-1.28, 3.52, 0.30), 1.30), (v(0.10, 3.45, -1.20), 1.26), (v(-0.05, 3.36, 1.25), 1.22)] { c.push(p); r.push(s) }; wood.tube([v(0.0, -0.4, 0.0), v(0.05, 0.9, 0.0), v(-0.05, 2.0, 0.0), v(0.1, 3.4, 0.0)], [0.34, 0.20, 0.17, 0.09], 5u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32)) ; for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.9; let o = v(sn(a), 0.0, cs(a)); wood.tube([v(0.0, 1.75, 0.0), o.mul(1.15).add(v(0.0, 3.25, 0.0))], [0.12, 0.072], 3u64, 1u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32)) } } else {
+        for (p, s) in [(v(0.12, 3.92, 0.02), 1.24f32), (v(1.42, 3.52, 0.52), 1.02), (v(-1.38, 3.62, 0.36), 1.05), (v(0.55, 3.50, -1.30), 1.02), (v(-0.92, 3.36, -1.16), 0.88), (v(0.14, 3.40, 1.38), 1.00), (v(1.72, 3.18, -0.70), 0.74), (v(-1.12, 3.12, 1.36), 0.70)] { c.push(p); r.push(s) }
+        wood.tube([v(0.0, -0.42, 0.0), v(0.02, 0.02, 0.0), v(0.10, 0.70, 0.02), v(0.02, 1.35, 0.02), v(-0.04, 2.0, 0.0)], [0.44, 0.31, 0.205, 0.185, 0.17], 9u64, 7u64, 0.10, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32))
+        for (a, b, e, s) in [(v(-0.02, 1.80, 0.0), v(0.55, 2.55, 0.18), v(1.40, 3.25, 0.50), 0.125f32), (v(-0.04, 1.85, 0.0), v(-0.62, 2.60, 0.16), v(-1.38, 3.35, 0.40), 0.128), (v(-0.04, 1.90, 0.0), v(0.16, 2.70, -0.45), v(0.52, 3.25, -1.25), 0.115), (v(-0.03, 1.80, 0.02), v(-0.02, 2.45, 0.55), v(0.16, 3.05, 1.35), 0.110), (v(-0.04, 1.90, 0.0), v(0.02, 2.80, 0.0), v(0.14, 3.70, 0.04), 0.115), (v(-0.30, 2.35, 0.05), v(-0.55, 2.75, -0.50), v(-0.88, 3.15, -1.10), 0.075)] { wood.tube([a, b, e], [s, s * 0.72, s * 0.42], 5u64, 3u64, 0.05, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32)) }
+        for i in 0..4 { let a = i.to_f32() * 1.5708 + 0.5; let o = v(sn(a), 0.0, cs(a)); wood.tube([o.mul(0.10).add(v(0.0, 0.42, 0.0)), o.mul(0.30).add(v(0.0, 0.08, 0.0)), o.mul(0.62).add(v(0.0, -0.22, 0.0))], [0.10, 0.10, 0.035], 5u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32)) }
+    }
+    g.crown(mut none, c.view_of(), r.view_of(), Crown { flat: if far { 0.58 } else { 0.48 }, each: if far { 0u64 } else { 70u64 }, leaf: if far { 0.78 } else { 0.45 }, plump: 0.62, core: if far { 0u32 } else { 1u32 }, low: 2.85, high: 4.55, seed: 21u64, skirt: if far { -0.05 } else { -0.22 } }, k, k, 0.0)
+    wood.into(mut m, "bark"); g.into(mut m, "leaf"); m
+}
+/// Banyan: one tree pretending to be a wood. It lets down roots, and the roots become legs.
+pub fn tree_banyan(far: bool) -> Model {
+    let m = Model { name: if far { "tree_banyan_far" } else { "tree_banyan" } }; let wood = flora(); let g = flora(); let none = flora(); let c: Vec<bloodshot.V3> = []; let r: Vec<f32> = []; let k = [0xFF0F2A18u32, 0xFF1D4A24u32, 0xFF35702Eu32, 0xFF66983Au32, 0xFFB2BC5Cu32]
+    if far { for (p, s) in [(v(0.0, 3.62, 0.0), 1.85f32), (v(1.60, 3.18, 0.60), 1.55), (v(-1.60, 3.22, 0.50), 1.55), (v(0.20, 3.10, -1.50), 1.55), (v(-0.05, 3.05, 1.60), 1.45)] { c.push(p); r.push(s) }; wood.tube([v(0.0, -0.4, 0.0), v(0.0, 0.8, 0.0), v(0.0, 2.8, 0.0)], [0.95, 0.50, 0.50], 5u64, 2u64, 0.0, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32)); for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.6; let o = v(sn(a), 0.0, cs(a)).mul(1.45); wood.tube([o.add(v(0.0, -0.4, 0.0)), o.add(v(0.0, 3.1, 0.0))], [0.13, 0.08], 3u64, 1u64, 0.0, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32)) } } else {
+        for (p, s) in [(v(0.05, 3.72, 0.0), 1.62f32), (v(1.70, 3.30, 0.62), 1.24), (v(-1.68, 3.36, 0.50), 1.26), (v(0.62, 3.24, -1.68), 1.22), (v(-1.12, 3.24, -1.36), 1.10), (v(0.12, 3.18, 1.74), 1.22), (v(2.10, 2.96, -0.72), 0.90), (v(-1.55, 2.92, 1.55), 0.86)] { c.push(p); r.push(s) }
+        wood.tube([v(0.0, -0.42, 0.0), v(0.0, 0.10, 0.0), v(0.04, 0.95, 0.0), v(0.0, 1.80, 0.02), v(0.0, 2.60, 0.0)], [0.74, 0.52, 0.36, 0.38, 0.30], 9u64, 5u64, 0.16, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32))
+        for i in 0..6 { let a = i.to_f32() * 1.0472 + 0.35 * rnd(i + 4); let o = v(sn(a), 0.0, cs(a)); let w = v(cs(a), 0.0, -sn(a)).mul(0.16 * (rnd(i + 60) - 0.5)); wood.tube([o.mul(0.92 + 0.3 * rnd(i + 9)).add(v(0.0, -0.36, 0.0)), o.mul(0.52).add(v(0.0, 0.16, 0.0)), o.mul(0.32).add(w).add(v(0.0, 1.05, 0.0)), o.mul(0.34).add(w.mul(2.0)).add(v(0.0, 2.05, 0.0))], [0.09, 0.16, 0.115, 0.09], 5u64, 4u64, 0.0, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32)) }
+        for (e, s) in [(v(1.70, 3.00, 0.60), 0.15f32), (v(-1.68, 3.10, 0.50), 0.15), (v(0.60, 2.95, -1.68), 0.14), (v(-1.10, 3.00, -1.35), 0.125), (v(0.10, 2.90, 1.75), 0.14)] { let o = v(e.x, 0.0, e.z); wood.tube([o.mul(0.10).add(v(0.0, 1.75, 0.0)), o.mul(0.52).add(v(0.0, 2.42, 0.0)), e], [s * 1.25, s, s * 0.6], 5u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32)) }
+        // the roots it lets down: some have arrived, some are still thinking about it
+        for i in 0..11 { let a = i.to_f32() * 0.5712 * 2.0 + 0.4 * rnd(i + 40); let d = 1.12 + 0.95 * rnd(i + 20); let o = v(sn(a) * d, 0.0, cs(a) * d); let land = i % 3 != 2; let sw = v(rnd(i + 70) - 0.5, 0.0, rnd(i + 90) - 0.5).mul(0.34); let foot = if land { -0.35 } else { 0.75 + 0.7 * rnd(i + 33) }; let w = 0.040 + 0.045 * rnd(i + 11); wood.tube([o.mul(0.96).add(v(0.0, 2.72, 0.0)), o.add(sw).add(v(0.0, 1.45, 0.0)), o.add(sw.mul(0.4)).add(v(0.0, foot, 0.0))], if land { [w * 0.8, w * 0.85, w * 1.9] } else { [w * 0.8, w * 0.6, w * 0.15] }, 4u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF4A3E32u32, 0xFFA8977Eu32)) }
+    }
+    g.crown(mut none, c.view_of(), r.view_of(), Crown { flat: if far { 0.68 } else { 0.66 }, each: if far { 0u64 } else { 43u64 }, leaf: if far { 0.90 } else { 0.55 }, plump: 0.66, core: if far { 0u32 } else { 1u32 }, low: 2.4, high: 4.75, seed: 63u64, skirt: if far { -0.05 } else { -0.22 } }, k, k, 0.0)
+    wood.into(mut m, "bark"); g.into(mut m, "leaf"); m
+}
+/// The flame tree: green underneath, on fire on top, on purpose.
+pub fn tree_bloom(far: bool) -> Model {
+    let m = Model { name: if far { "tree_bloom_far" } else { "tree_bloom" } }; let wood = flora(); let g = flora(); let red = flora(); let c: Vec<bloodshot.V3> = []; let r: Vec<f32> = []; let k = [0xFF1A3818u32, 0xFF2F5C22u32, 0xFF56862Eu32, 0xFF8EAE40u32, 0xFFC8D060u32]; let f = [0xFF7A1212u32, 0xFFB81E16u32, 0xFFE2391Cu32, 0xFFF8662Cu32, 0xFFFFB04Cu32]
+    if far { for (p, s) in [(v(0.0, 3.40, 0.0), 1.18f32), (v(0.98, 3.00, 0.35), 1.05), (v(-0.96, 3.04, 0.30), 1.07), (v(0.10, 2.94, -0.95), 1.05), (v(0.0, 2.92, 0.96), 1.02)] { c.push(p); r.push(s) }; wood.tube([v(0.0, -0.4, 0.0), v(0.04, 0.8, 0.0), v(0.0, 2.8, 0.0)], [0.32, 0.18, 0.13], 5u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5C4A3Eu32, 0xFFB8A48Cu32)) ; for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.9; let o = v(sn(a), 0.0, cs(a)); wood.tube([v(0.0, 1.40, 0.0), o.mul(0.90).add(v(0.0, 2.80, 0.0))], [0.10, 0.06], 3u64, 1u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5A4636u32, 0xFFC0A888u32)) } } else {
+        for (p, s) in [(v(0.02, 3.58, 0.02), 1.02f32), (v(1.12, 3.02, 0.42), 0.86), (v(-1.10, 3.10, 0.36), 0.88), (v(0.42, 2.98, -1.10), 0.85), (v(-0.74, 2.92, -0.94), 0.74), (v(0.10, 2.88, 1.16), 0.82), (v(1.16, 2.66, -0.58), 0.62), (v(-0.92, 2.62, 1.02), 0.58)] { c.push(p); r.push(s) }
+        wood.tube([v(0.0, -0.42, 0.0), v(0.0, 0.02, 0.0), v(-0.10, 0.60, 0.03), v(0.02, 1.15, 0.0), v(0.05, 1.70, 0.0)], [0.38, 0.27, 0.175, 0.16, 0.145], 8u64, 7u64, 0.10, false, |q, n, t| barky(q, n, 0xFF5C4A3Eu32, 0xFFB8A48Cu32))
+        for (e, s) in [(v(1.10, 2.85, 0.40), 0.105f32), (v(-1.08, 2.92, 0.35), 0.108), (v(0.40, 2.80, -1.05), 0.098), (v(-0.70, 2.76, -0.90), 0.080), (v(0.08, 2.72, 1.10), 0.096), (v(0.02, 3.30, 0.02), 0.095)] { let o = v(e.x, 0.0, e.z); wood.tube([v(0.03, 1.48, 0.0).add(o.mul(0.03)), o.mul(0.48).add(v(0.03, 2.10 + 0.12 * (e.y - 2.8), 0.0)), e], [s * 1.1, s * 0.78, s * 0.45], 5u64, 3u64, 0.04, false, |q, n, t| barky(q, n, 0xFF5C4A3Eu32, 0xFFB8A48Cu32)) }
+        for i in 0..4 { let a = i.to_f32() * 1.5708 + 1.1; let o = v(sn(a), 0.0, cs(a)); wood.tube([o.mul(0.08).add(v(0.0, 0.36, 0.0)), o.mul(0.26).add(v(0.0, 0.07, 0.0)), o.mul(0.54).add(v(0.0, -0.22, 0.0))], [0.085, 0.085, 0.03], 5u64, 3u64, 0.0, false, |q, n, t| barky(q, n, 0xFF5C4A3Eu32, 0xFFB8A48Cu32)) }
+    }
+    g.crown(mut red, c.view_of(), r.view_of(), Crown { flat: if far { 0.68 } else { 0.60 }, each: if far { 0u64 } else { 92u64 }, leaf: if far { 0.64 } else { 0.375 }, plump: 0.72, core: if far { 0u32 } else { 1u32 }, low: 2.3, high: 4.1, seed: 105u64, skirt: if far { -0.05 } else { -0.22 } }, k, f, 0.83)
+    wood.into(mut m, "bark"); g.into(mut m, "leaf"); red.into(mut m, "petal"); m
+}
+
+// ------------------------------------------------------------------ the odd ones
+/// Tree fern: a hairy post with an umbrella of lace, and next week's fronds still rolled up in the middle.
+pub fn tree_fern() -> Model {
+    let m = Model { name: "tree_fern" }; let wood = flora(); let g = flora(); let rib = flora(); let curl_ = flora(); let top = v(0.06, 2.30, 0.02); let k = [0xFF123A20u32, 0xFF22602Cu32, 0xFF419038u32, 0xFF86BC48u32, 0xFFDDE07Au32]
+    wood.tube([v(0.0, -0.40, 0.0), v(0.0, 0.0, 0.0), v(-0.05, 0.80, 0.03), v(0.02, 1.60, 0.03), top], [0.27, 0.21, 0.135, 0.130, 0.165], 8u64, 9u64, 0.24, true, |q, n, t| { let f = 0.5 + 0.5 * fuzz(v(q.x, q.y * 0.5, q.z), 17.0); blend(blend(0xFF21140Cu32, 0xFF75492Au32, f * 0.8 + 0.2 * t), 0xFF58702Eu32, 0.6 * ramp(0.7, 0.0, q.y) * ramp(-0.2, 0.6, fuzz(q, 4.0))) })
+    for i in 0..9 { let a = i.to_f32() * 0.698 + 0.3 * rnd(i + 14); let o = v(sn(a), 0.0, cs(a)); let sd = v(cs(a), 0.0, -sn(a)); let h = 0.55 + 0.35 * rnd(i + 25); let r = top.add(o.mul(0.13)).add(v(0.0, -0.02, 0.0)); let mid = r.add(o.mul(0.13)).add(v(0.0, -h * 0.38, 0.0)); wood.leaf(r, mid.sub(sd.mul(0.085)), r.add(o.mul(0.05)).add(sd.mul(0.12 * (rnd(i + 66) - 0.5))).add(v(0.0, -h, 0.0)), mid.add(sd.mul(0.085)), o, o, o.add(v(0.0, -0.2, 0.0)).unit(), 0xFF5A3A1Eu32, 0xFF9A6C38u32, 0xFFC89C58u32, true) }
+    for i in 0..12 { let e = i.to_f32() / 12.0; let az = i.to_f32() * 2.39996; g.frond(mut rib, Frond { from: top.add(v(sn(az) * 0.09, 0.05 - 0.08 * e, cs(az) * 0.09)), az, rise: 58.0 - 44.0 * e + 6.0 * rnd(i), fall: -34.0 - 34.0 * e, len: 1.72 + 0.2 * rnd(i + 8), wide: 0.44, pairs: 11u64, roll: 0.3 * (rnd(i + 5) - 0.5), dull: 0.25 * e }, top.add(v(0.0, -0.5, 0.0)), k, i + 300, false) }
+    for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.5; let o = v(sn(a), 0.0, cs(a)); let h = 0.40 + 0.10 * i.to_f32(); let p: Vec<bloodshot.V3> = []; p.push(top.add(o.mul(0.03))); p.push(top.add(o.mul(0.05)).add(v(0.0, h * 0.6, 0.0))); let ce = top.add(o.mul(0.15)).add(v(0.0, h, 0.0)); for j in 0..5 { let b = 3.14159 - j.to_f32() * 1.25; let q = 0.095 * (1.0 - j.to_f32() * 0.16); p.push(ce.add(o.mul(cs(b) * q)).add(v(0.0, sn(b) * q, 0.0))) }; curl_.tube(p.view_of(), [0.038, 0.034, 0.030, 0.028, 0.022], 4u64, 9u64, 0.0, true, |q, n, t| blend(0xFF6A4A26u32, 0xFFB8D060u32, t)) }
+    wood.into(mut m, "bark"); rib.into(mut m, "leaf"); g.into(mut m, "leaf"); curl_.into(mut m, "leaf"); m
+}
+priv fn around(c: bloodshot.V3, a: f32, r: f32, y: f32) -> bloodshot.V3 { c.add(v(cs(a) * r, y, sn(a) * r)) }
+priv fn burnt(q: bloodshot.V3, n: bloodshot.V3) -> u32 { let f = fuzz(v(q.x, q.y * 0.6, q.z), 12.0); let c = blend(0xFF0C0A0Au32, 0xFF47413Du32, ramp(-0.7, 0.8, f)); let a = blend(c, 0xFFBDB6ACu32, 0.80 * ramp(0.10, 0.75, n.y + 0.4 * f)); blend(blend(a, 0xFF6A3418u32, 0.45 * ramp(0.35, 0.8, fuzz(q, 5.0))), 0xFF8C867Eu32, 0.55 * ramp(0.35, -0.1, q.y)) }
+/// What was standing nearest. Charcoal scales, ash on whatever faces up, and pale wood where it snapped.
+pub fn charred_tree() -> Model {
+    let m = Model { name: "charred_tree" }; let wood = flora(); let raw = flora()
+    let trunk: Vec<bloodshot.V3> = [v(0.0, -0.42, 0.0), v(0.0, 0.05, 0.0), v(0.10, 0.80, 0.04), v(0.04, 1.60, 0.02), v(-0.12, 2.35, -0.03), v(-0.10, 2.85, -0.02)]
+    wood.tube(trunk.view_of(), [0.40, 0.29, 0.20, 0.175, 0.145, 0.135], 12u64, 18u64, 0.22, false, |q, n, t| burnt(q, n))
+    // the snapped top: long splinters round a pale hollow
+    let c = v(-0.10, 2.85, -0.02); for i in 0..8 {
+        let a0 = i.to_f32() * 0.785398; let a1 = a0 + 0.785398; let am = (a0 + a1) * 0.5 + 0.2 * (rnd(i + 3) - 0.5); let h = 0.10 + 0.20 * rnd(i + 51) + (if i % 3 == 0 { 0.26 } else { 0.0 }); let n = v(cs(am), 0.15, sn(am)).unit(); let d = v(-cs(am), 0.5, -sn(am)).unit();
+        let i0 = wood.corner(around(c, a0, 0.138, -0.10), n, 0xFF1A1716u32); let i1 = wood.corner(around(c, a1, 0.138, -0.10), n, 0xFF1A1716u32); let i2 = wood.corner(around(c, am, 0.112, h), n, 0xFF54301Au32); wood.tri(i1, i0, i2)
+        let j0 = raw.corner(around(c, a0, 0.1365, -0.10), d, 0xFF8A5C34u32); let j1 = raw.corner(around(c, a1, 0.1365, -0.10), d, 0xFF8A5C34u32); let j2 = raw.corner(around(c, am, 0.1105, h - 0.002), d, 0xFFF0CC90u32); let j3 = raw.corner(c.add(v(0.0, -0.08, 0.0)), UP, 0xFF5A3820u32); raw.tri(j0, j1, j2); raw.tri(j1, j0, j3)
+    }
+    for (a, b, d, e, s) in [(v(0.04, 1.50, 0.02), v(0.48, 1.95, 0.16), v(0.72, 2.45, 0.30), v(1.10, 2.72, 0.34), 0.105f32), (v(0.0, 1.95, 0.0), v(-0.46, 2.20, 0.12), v(-0.80, 2.62, 0.06), v(-0.92, 3.12, 0.16), 0.090), (v(0.06, 1.15, 0.02), v(-0.12, 1.42, -0.42), v(-0.06, 1.62, -0.74), v(-0.20, 1.98, -0.92), 0.075), (v(-0.08, 2.30, 0.0), v(0.10, 2.62, 0.28), v(0.14, 3.02, 0.46), v(0.30, 3.30, 0.52), 0.065), (v(0.70, 2.40, 0.29), v(0.70, 2.70, 0.10), v(0.82, 2.95, -0.04), v(0.80, 3.20, -0.10), 0.048), (v(-0.78, 2.58, 0.06), v(-1.02, 2.66, -0.10), v(-1.24, 2.86, -0.14), v(-1.40, 2.90, -0.22), 0.042)] { wood.tube([a, b, d, e], [s, s * 0.78, s * 0.52, s * 0.16], 6u64, 6u64, 0.12, true, |q, n, t| burnt(q, n)) }
+    for i in 0..5 { let a = i.to_f32() * 1.2566 + 0.3; let o = v(sn(a), 0.0, cs(a)); wood.tube([o.mul(0.10).add(v(0.0, 0.48, 0.0)), o.mul(0.30).add(v(0.0, 0.10, 0.0)), o.mul(0.66).add(v(0.0, -0.20, 0.0))], [0.10, 0.095, 0.03], 6u64, 4u64, 0.08, false, |q, n, t| burnt(q, n)) }
+    wood.into(mut m, "bark"); raw.into(mut m, "wood"); m
+}
+/// A broad soft leaf made as a grid: cupped along the middle, curling over at the end.
+priv fn Flora.blade(mut g: Flora, from: bloodshot.V3, az: f32, rise: f32, fall: f32, len: f32, wide: f32, cup: f32, round: f32, nu: u64, nv: u64, c: [u32]) {
+    let out = v(sn(az), 0.0, cs(az)); let sd = v(cs(az), 0.0, -sn(az)); let q = from; let row: Vec<bloodshot.V3> = []; let nor: Vec<bloodshot.V3> = []; let col: Vec<u32> = []
+    for j in 0..(nv + 1) { let s = j.to_f32() / nv.to_f32(); let e = (rise + (fall - rise) * s) * 0.0174533; let t = out.mul(cs(e)).add(UP.mul(sn(e))); let up = UP.mul(cs(e)).sub(out.mul(sn(e))); let w = wide * 0.5 * std.f32.pow(mx(0.0, sn(3.14159 * std.f32.pow(0.04 + 0.955 * s, round))), 0.72)
+        for i in 0..(nu + 1) { let u = i.to_f32() / nu.to_f32() * 2.0 - 1.0; row.push(q.add(sd.mul(u * w)).add(up.mul(cup * w * std.f32.abs(u)))); nor.push(up.sub(sd.mul(u * cup * 0.8)).unit()); col.push(blend(grad(c, 0.18 + 0.62 * s + 0.16 * std.f32.abs(u)), 0xFFE8F0A0u32, if u == 0.0 { 0.40 } else { 0.0 })) }
+        q = q.add(t.mul(len / nv.to_f32())) }
+    for side in 0..2 { let k = g.mesh.positions.len().to_u32(); for i in 0..row.len() { g.corner(if side == 0 { row[i] } else { (if i % (nu + 1) == 0 || i % (nu + 1) == nu || i <= nu || i >= nv * (nu + 1) { row[i] } else { row[i].sub(nor[i].mul(0.004)) }) }, if side == 0 { nor[i] } else { nor[i].mul(-1.0) }, if side == 0 { col[i] } else { blend(col[i], 0xFFB8D080u32, 0.30) }) }
+        let w = (nu + 1).to_u32(); for j in 0..nv { for i in 0..nu { let a = k + j.to_u32() * w + i.to_u32(); let b = a + 1u32; let d = a + w; let e = d + 1u32; if side == 1 { g.tri(a, b, e); g.tri(a, e, d) } else { g.tri(a, e, b); g.tri(a, d, e) } } } }
+}
+/// The first one. Two fat seed leaves, two real ones having a go, and the crumbs of earth it pushed aside.
+pub fn sprout() -> Model {
+    let m = Model { name: "sprout" }; let stem = flora(); let g = flora(); let soil = flora(); let k = [0xFF3E7A24u32, 0xFF62A82Cu32, 0xFF92CC3Cu32, 0xFFC4E45Cu32, 0xFFF0F490u32]; let top = v(0.02, 0.30, 0.01)
+    stem.tube([v(0.0, -0.12, 0.0), v(-0.015, 0.04, 0.0), v(-0.02, 0.16, 0.0), top], [0.028, 0.026, 0.020, 0.016], 5u64, 4u64, 0.0, true, |q, n, t| blend(0xFFD8B890u32, 0xFF9CCB48u32, ramp(0.25, 0.7, t)))
+    g.blade(top, 1.35, 38.0, -34.0, 0.235, 0.165, 0.34, 0.80, 4u64, 5u64, k); g.blade(top, 1.35 + 3.0, 46.0, -22.0, 0.215, 0.155, 0.36, 0.80, 4u64, 5u64, k); g.blade(top.add(v(0.0, 0.01, 0.0)), 0.05, 72.0, 24.0, 0.170, 0.075, 0.50, 1.0, 2u64, 4u64, k); g.blade(top.add(v(0.0, 0.01, 0.0)), 3.3, 78.0, 40.0, 0.130, 0.060, 0.55, 1.0, 2u64, 4u64, k)
+    for i in 0..4 { let a = i.to_f32() * 1.5708 + 0.4 * rnd(i); let d = 0.045 + 0.035 * rnd(i + 3); let s = 0.018 + 0.016 * rnd(i + 12); soil.pip(v(sn(a) * d, s * 0.25, cs(a) * d), v(s * 1.2, s * 0.85, s), 0u32, |q, n| blend(0xFF33241Au32, 0xFF7A5C42u32, ramp(-0.3, 0.9, n.y))) }
+    stem.into(mut m, "leaf"); g.into(mut m, "leaf"); soil.into(mut m, "rock"); m
+}
+
+pub fn flora_all() -> Vec<Model> { [palm1(false), palm1(true), palm2(false), palm2(true), palm_young(), tree_koa(false), tree_koa(true), tree_banyan(false), tree_banyan(true), tree_bloom(false), tree_bloom(true), tree_fern(), charred_tree(), sprout()] }
