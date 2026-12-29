@@ -20,6 +20,8 @@ namespace NLS
                 double pay = Math.Max(r.Pay, Income(r.Def.Pay * 60)); Requests.RemoveAt(i); facts.RemoveAt(i); asksDone++; actAsked++; askT = Rnd.Range(16, 34);
                 float x = r.HasPlace ? r.X : Home(0), z = r.HasPlace ? r.Z : Home(1); Emit(EvKind.RequestDone, x, Math.Max(0, F.Top(x, z)), z, (float)Math.Min(1e30, pay), 0, r.Def.Id); Pay(pay, x, Math.Max(0, F.Top(x, z)), z, "trophy"); for (int k = 0; k < Folk.Count; k++) if (!minds[k].Beast && minds[k].Job is Idle or Watch or Work) { minds[k].Job = Cheer; minds[k].T = 3; Folk[k].Mood = 3; }
             }
+            // Nobody waits at the front of the queue for ever: after nearly four minutes with little to show for it they sort it out themselves, and somebody else gets a turn.
+            if (Requests.Count >= RequestSlots) for (int i = 0; i < Requests.Count; i++) if (Requests[i].Age > 225 && Requests[i].Progress < .5f && Requests[i].Def.Id != "wall") { Dismiss(i); askT = 6; break; }
             if (Requests.Count >= RequestSlots) return; if (People < 2 && Act < 5) return; if (Act == 5 && !Vents.Exists(v => v.Kind == 3)) return; askT -= Dt; if (askT > 0) return; askT = 9; Ask();
         }
         void Ask()
@@ -31,7 +33,7 @@ namespace NLS
                 if (d.Act > Act || Act == 5 != (d.Act == 5) || Requests.Exists(r => r.Def == d) || !CanAsk(d)) continue; int times = 0; for (int i = 0; i < asked.Count; i++) if (asked[i] == d.Id) times += 2; if (d.Act == Act) times -= 1;
                 if (times < least) { least = times; n = 0; } if (times == least) { n++; if (Rnd.Int(n) == 0) pick = d; }
             }
-            if (pick == null) return; var q = new Request { Def = pick, Pay = Math.Round(Income(pick.Pay * 60)) }; var f = new Facts(); if (!Prepare(q, f)) { askT = 4; return; } Requests.Add(q); facts.Add(f); asked.Add(pick.Id); if (asked.Count > 90) asked.RemoveAt(0); Emit(EvKind.RequestNew, q.X, 0, q.Z, (float)Math.Min(1e30, q.Pay), Requests.Count - 1, pick.Id);
+            if (pick == null) return; var q = new Request { Def = pick, Pay = Math.Round(Income(pick.Pay * 60)) }; var f = new Facts(); asked.Add(pick.Id); if (asked.Count > 90) asked.RemoveAt(0); if (!Prepare(q, f)) { askT = 2; return; } /* no place for it just now: to the back of the queue, or it would block all the others */ Requests.Add(q); facts.Add(f); Emit(EvKind.RequestNew, q.X, 0, q.Z, (float)Math.Min(1e30, q.Pay), Requests.Count - 1, pick.Id);
         }
         public void Dismiss(int i) { if (i < 0 || i >= Requests.Count) return; Emit(EvKind.RequestGone, i: i, s: Data.Waved[Rnd.Int(Data.Waved.Length)]); Requests.RemoveAt(i); facts.RemoveAt(i); askT = 30; }
 
@@ -40,7 +42,7 @@ namespace NLS
         bool CanAsk(ReqDef d) => d.Id switch
         {
             "pool" or "kettle" => Data.UpAt("springs") >= 0 && lv[USprings] > 0 && (d.Id == "pool" || lv[UGeyser] > 0), "small" => Erupts > 12, "quiet" => People >= 4, "sunset" => Day > .34f && Day < .72f || Day < .2f, "midnight" => Day > .5f && Day < .8f, "stars" => Day > .45f && Day < .8f,
-            "three" => JustRights > 4, "puffs" => lv[UQuick] > 0, "rocks" => lv[URocks] > 0, "pane" => lv[UGlass] > 0, "sand" => lv[UShake] > 0 || Act > 3, "join" => DoorsOpen > 0 || CountFeat(Feat.Islet) > 0, "lighthouse" => true, "river" => Area > 300, "round" => Area > 500, "show" => People > 6, "forest" => CountFeat(Feat.Forest) == 0 || Green > .3f,
+            "three" => JustRights > 4, "puffs" => lv[UQuick] > 0, "rocks" => lv[URocks] > 0, "pane" => lv[UGlass] > 0, "sand" => lv[UShake] > 0 || Act > 3, "join" => DoorsOpen > 0 || CountFeat(Feat.Islet) > 0, "lighthouse" => CountFeat(Feat.Islet) > 0, "river" => Area > 300, "round" => Area > 500, "show" => People > 6, "forest" => CountFeat(Feat.Forest) == 0 || Green > .3f,
             "roses" => lv[UAsh] > 0, "photo" => lv[ULight] > 0, "wall" => !wallDone, "rain" => Rain <= 0, "goat" => seen.Contains("goat:" + Act), "cliff" => Area > 200, "chimney" or "crab" => Vents.Exists(v => v.Kind == 3 && !v.Open), _ => true
         };
         /// <summary>Chooses the place and writes down how things were.</summary>

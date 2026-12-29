@@ -95,7 +95,7 @@ Shader "NLS/Sea"
             #if !_POOL
                 if (_MirrorOn > .5 && _LabB.z > .5)
                 {   // the camera under the sea was turned over, not mirrored, so its picture is read right to left
-                    float2 m = float2(1-scr.x, scr.y)+mul((float3x3)UNITY_MATRIX_V, float3(n.x, 0, n.z)).xy*float2(-.55, .9)*(.16+3.2/(dist+14)); over = SAMPLE_TEXTURE2D_LOD(_Mirror, sampler_LinearClamp, clamp(m, .002, .998), rough*7-.3).rgb; F = saturate(F*1.25+.035);
+                    float2 m = float2(1-scr.x, scr.y)+mul((float3x3)UNITY_MATRIX_V, float3(n.x, 0, n.z)).xy*float2(-.55, .9)*(.16+3.2/(dist+14)); over = SAMPLE_TEXTURE2D_LOD(_Mirror, sampler_LinearClamp, clamp(m, .002, .998), rough*7-.3).rgb; F = saturate(F*1.2+.06);
                 }
             #endif
                 half3 c = lerp(under, over, F);

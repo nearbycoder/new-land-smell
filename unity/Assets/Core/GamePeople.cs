@@ -54,7 +54,7 @@ namespace NLS
         static readonly (int at, string model, float scale)[] Civic = { (4, "longhouse", 1), (8, "bench_lava", 1), (12, "market", 1), (16, "flagpole", 1), (20, "school", 1), (28, "bandstand", 1), (36, "windmill", 1), (48, "shrine", 1), (60, "school", 1), (75, "market", 1), (90, "longhouse", 1) };
         void SiteStep()
         {
-            siteTick++; if (Sites.Count > 0) for (int k = 0; k < 3; k++) { int i = (siteTick * 3 + k) % Sites.Count; if (k > 0 && Sites.Count < 3) break; CareFor(i); }
+            siteTick++; for (int k = 0; k < 3 && Sites.Count > (k == 0 ? 0 : 2); k++) CareFor((siteTick * 3 + k) % Sites.Count);          // looking after a house can take it off the list
             for (int i = 0; i < Sites.Count; i++) { var s = Sites[i]; if (s.Grow < 1 && !s.Away) s.Grow = Math.Min(1, s.Grow + Dt * .14f); }
             buildT -= Dt; if (buildT > 0) return; buildT = 2.4f; if (People == 0 || flatFail > Time) return;
             int huts = 0, civic = 0; for (int i = 0; i < Sites.Count; i++) { if (Sites[i].Model.StartsWith("hut") || Sites[i].Model == "stilt_house") huts++; else if (Sites[i].For == null) civic++; }

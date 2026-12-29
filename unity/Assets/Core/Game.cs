@@ -79,7 +79,7 @@ namespace NLS
 
         void Verb()
         {
-            sinceHold = In.Hold ? 0 : sinceHold + Dt; Humming = false;
+            sinceHold = In.Hold ? 0 : sinceHold + Dt; calmT = Math.Min(999, calmT + Dt); Humming = false;
             if (Climax > 0) { ClimaxVerb(); Blow(); return; }
             float floor = Has("ember") ? .33f : 0;
             Pulling = In.Aim || In.Hold; if (Pulling) { PullX = In.X; PullZ = In.Z; }
@@ -185,11 +185,11 @@ namespace NLS
             float x = Math.Clamp(VX(MainVent) + MathF.Cos(a) * r, -58, 58), z = Math.Clamp(VZ(MainVent) + MathF.Sin(a) * r, -58, 58);
             var b = Start(MainVent, Flow, vol, power * .7f, false, delay + .25f); b.Extra = true; b.X = x; b.Z = z; if (OpenCrack(b, x, z)) b.V = Vents.Count - 1; Emit(EvKind.Erupt, x, F.Top(x, z), z, power * .7f, b.V);
         }
-        /// <summary>No more vents than this at any moment, whatever is going off. With no room left the lava still comes, only the hole is not shown.</summary>
+        /// <summary>No more vents than this at any moment, whatever is going off. Nine places are kept for doors and geysers. With no room left the lava still comes, only the hole is not shown.</summary>
         public const int VentsMost = 24;
         bool OpenCrack(Blast b, float x, float z)
         {
-            if (Vents.Count >= VentsMost) return false; var v = new Vent { X = x, Z = z, Y = F.Top(x, z), Open = true, Kind = 2, Glow = 1 }; Vents.Add(v); (b.Own ??= new List<Vent>()).Add(v); return true;
+            if (Vents.Count >= VentsMost || CountVents(2) >= VentsMost - 9) return false; var v = new Vent { X = x, Z = z, Y = F.Top(x, z), Open = true, Kind = 2, Glow = 1 }; Vents.Add(v); (b.Own ??= new List<Vent>()).Add(v); return true;
         }
         /// <summary>The only place where a vent goes away. Everything that remembers a vent by its number is put right here.</summary>
         void DropVent(int at)
@@ -343,7 +343,7 @@ namespace NLS
         /// <summary>The more lava lies about, the faster all of it sets: an island must never be one hot lake with nowhere to stand.</summary>
         float Crust { get { float x = F.LavaVol / (220 + 90 * lv[UWarm] + (Act == 3 ? 200 : 0)), wide = 1 + 9 * Math.Clamp(F.HotCells * .25f / (280 + F.Area) - .17f, 0, .5f); return wide * (x <= .5f ? 1 : Math.Min(16, .6f + .55f * x + .5f * x * x)); } }
         /// <summary>With a lot of lava still lying about, the next eruption brings up less: somebody who never stops pressing gets a growing island too, and not one hot lake that burns everybody's garden.</summary>
-        float Choke { get { if (Act >= 5) return 1; float x = Math.Max(F.LavaVol / (330 + .3f * F.Area) - .6f, F.HotCells * .25f / (280 + F.Area) * 2 - .55f); float big = Act < 2 ? 1 : 1 + F.Area / ((Act == 3 ? 1400 : 900) * (onlyLand ? 3 : 1)); return x <= 0 ? 1 / big : 1 / (big * (1 + 2.2f * x) * (1 + 2.2f * x)); } }
+        float Choke { get { if (Act >= 5) return 1; float x = Math.Max(F.LavaVol / (330 + .3f * F.Area) - .6f, F.HotCells * .25f / (280 + F.Area) * 2 - .55f); float big = Act < 2 ? 1 : 1 + F.Area / ((Act == 3 ? 1400 : 900) * (onlyLand ? 6 : 1)); return x <= 0 ? 1 / big : 1 / (big * (1 + 2.2f * x) * (1 + 2.2f * x)); } }
         /// <summary>For the balance bot only: 2 or 3 = the ground moves in longer steps, so a whole game takes a minute. Always 1 in the real game.</summary>
         public static int FieldEvery = 1; int fieldSkip;
 #if NLS_BOT

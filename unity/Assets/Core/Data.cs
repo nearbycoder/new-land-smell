@@ -45,10 +45,10 @@ namespace NLS
             U("side2", 2, .50f, .20f, 2, 160000, 1, "side1", false, "vent_pipe", "Another side door", "One more. Draughty, but worth it."),
             U("geyser", 2, .78f, .26f, 2, 6400, 1, "springs", true, "fossil", "Geyser", "Tap still water on your land and it becomes a geyser. It waters everything and goes off when it likes."),
             U("springs", 2, .66f, .46f, 2, 1900, 1, "warm", false, "gas_cyst", "Warm springs", "Hollows on land fill with warm, faintly eggy water. People will pay to sit in it."),
-            U("rift", 2, .34f, .52f, 3, 2.4e7, 1, "side1", true, "root_bundle", "Rift", "A full eruption aimed far away opens a curtain of fire along the whole line to your finger."),
+            U("rift", 2, .34f, .52f, 3, 1.8e7, 1, "side1", true, "root_bundle", "Rift", "A full eruption aimed far away opens a curtain of fire along the whole line to your finger."),
             U("undersea", 2, .18f, .76f, 3, 60000, 1, "act:3", true, "valve_rock", "Undersea doors", "Tap a dark shape under the water to open it. It wakes up and is yours.",
                 "One of the three sleepers can be woken.", "And another. This one snores.", "And the last one, who was only pretending."),
-            U("together", 2, .50f, .80f, 3, 1.1e8, 1, "undersea", true, "trophy", "All together", "Every vent you have goes at once, at full size. Nobody calls it subtle."),
+            U("together", 2, .50f, .80f, 3, 4.2e7, 1, "undersea", true, "trophy", "All together", "Every vent you have goes at once, at full size. Nobody calls it subtle."),
             U("plumbing", 2, .82f, .74f, 2, 9500, 5.2, "side1", false, "vent_pipe", "Plumbing", "Other vents get a fairer share.",
                 "Side vents erupt at three fifths.", "Side vents erupt at four fifths.", "Side vents erupt like you do.", "Side vents erupt slightly better than you do. Say nothing."),
             // ---- the weather room
@@ -79,14 +79,14 @@ namespace NLS
             U("temper", 5, .50f, .26f, 2, 28000, 1, "n:120", true, "heart", "Temperament", "Decide what sort of volcano you are: gentle, steep or loud. You can always change your mind."),
             U("gaslift", 5, .24f, .54f, 5, 2e8, 1, "act:5", true, "gas_cyst", "Gas lift", "Keep holding past full down here and bubbles carry the lava up. The longer you hold, the lighter it gets."),
             U("pillow", 5, .76f, .54f, 5, 8e8, 1, "gaslift", true, "blanket", "Pillow talk", "Lava sets in soft round pillows that stack instead of sliding, and shy things come and sleep between them."),
-            U("last", 5, .50f, .82f, 5, 1.7e9, 1, "pillow", true, "heart", "The last chamber", "It was always here, under everything. It is warm, and it has been waiting for you to be ready."),
+            U("last", 5, .50f, .82f, 5, 2.2e9, 1, "pillow", true, "heart", "The last chamber", "It was always here, under everything. It is warm, and it has been waiting for you to be ready."),
         };
         /// <summary>Prices of things with several levels, step by step, so that every act has something of each kind left to want. Anything not here costs Cost times Growth to the level.</summary>
         static readonly Dictionary<string, double[]> steps = new()
         {
-            ["throat"] = new[] { 6, 36, 216, 1300, 14e3, 1.2e7 }, ["breath"] = new[] { 20, 120, 720, 4300, 3e6 }, ["arm"] = new[] { 60, 420, 2900, 180e3 }, ["warm"] = new[] { 190, 1300, 22e3, 3e7 },
-            ["olivine"] = new[] { 3600, 50e3, 2.2e6 }, ["plumbing"] = new[] { 9500, 90e3, 3.5e7, 3e8 }, ["rain"] = new[] { 4300, 60e3, 9e6 }, ["trade"] = new[] { 7400, 130e3, 2e8 },
-            ["dirt"] = new[] { 38, 250, 1600, 9e3, 1.2e5 }, ["mat"] = new[] { 420, 2900, 45e3, 6e7 }, ["undersea"] = new[] { 1.5e5, 4e6, 2.6e7 },
+            ["throat"] = new[] { 6, 36, 216, 1300, 14e3, 9e6 }, ["breath"] = new[] { 20, 120, 720, 4300, 1.1e6 }, ["arm"] = new[] { 60, 420, 2900, 180e3 }, ["warm"] = new[] { 190, 1300, 22e3, 1.6e7 },
+            ["olivine"] = new[] { 3600, 50e3, 1.7e6 }, ["plumbing"] = new[] { 9500, 90e3, 2.1e7, 3e8 }, ["rain"] = new[] { 4300, 60e3, 6e6 }, ["trade"] = new[] { 7400, 130e3, 6e7 },
+            ["dirt"] = new[] { 38, 250, 1600, 9e3, 1.2e5 }, ["mat"] = new[] { 420, 2900, 45e3, 2.6e7 }, ["undersea"] = new[] { 1.5e5, 4e6, 1.6e7 },
         };
         public static double Price(UpDef d, int level) { level = Math.Clamp(level, 0, d.Max - 1); return steps.TryGetValue(d.Id, out var s) && level < s.Length ? s[level] : d.Cost * Math.Pow(d.Growth, level); }
         static readonly Dictionary<string, int> upIndex = Index();
@@ -115,7 +115,7 @@ namespace NLS
             new() { Id = "rock", Name = "First Rock", SeaDepth = 3, Line = "You are a volcano. It is your first day.", Goals = new[] { "area 1|Reach the air", "green 40|Something green", "people 1|A visitor", "area 700|700 square metres of land", "people 12|A village of 12" } },
             new() { Id = "island", Name = "The Island", SeaDepth = 6, Line = "A bigger sea, and you know how to do this now.", Goals = new[] { "area 900|900 square metres of land", "feats 5|Five kinds of place", "requests 7|Seven favours done", "area 2400|2,400 square metres of land", "people 100|A village of 100" } },
             new() { Id = "archipelago", Name = "The Archipelago", SeaDepth = 7, Line = "Four of you down there, by the feel of it. Three are still asleep.", Goals = new[] { "doors 3|Wake the three sleepers", "area 3000|3,000 square metres of land", "linked 3|Join three islands", "people 220|Neighbours, 220 of them", "area 5000|5,000 square metres of land" } },
-            new() { Id = "coast", Name = "The Coast", SeaDepth = 7, Line = "There is a town here already. It has you on its charts as \"a nuisance\".", Goals = new[] { "wall 1|A breakwater for the harbour", "people 160|160 neighbours", "charts 3|See the harbour master's three charts", "area 3800|3,800 square metres of land", "festival 1|Be the festival" } },
+            new() { Id = "coast", Name = "The Coast", SeaDepth = 7, Line = "There is a town here already. It has you on its charts as \"a nuisance\".", Goals = new[] { "wall 1|A breakwater for the harbour", "people 160|160 neighbours", "charts 3|See the harbour master's three charts", "area 3000|3,000 square metres of land", "festival 1|Be the festival" } },
             new() { Id = "deep", Name = "The Deep", SeaDepth = 60, Line = "Dark. Four thousand metres of it, all on top of you.", Goals = new[] { "depth 3000|3,000 metres to go", "depth 2000|2,000 metres to go", "depth 1000|1,000 metres to go", "depth 120|Just under the surface", "depth 0|Morning" } },
         };
 

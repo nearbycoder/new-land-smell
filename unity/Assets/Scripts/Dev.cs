@@ -50,6 +50,8 @@ namespace NLS
         }
 
         void Awake() { I = this; }
+        /// <summary>The editor honours Quit and would end play mode before its picture is taken.</summary>
+        static void Leave() { if (!Application.isEditor) Application.Quit(Main.Errors > 0 ? 3 : 0); }
         public void Begin(Game g)
         {
             for (int i = 0; i < args.Count; i++) if (args[i] == "-lab" && i + 1 < args.Count) foreach (var k in args[i + 1].Split(',')) Lab.Set((int)F(k), i + 2 < args.Count && args[i + 2] == "on");
@@ -74,7 +76,7 @@ namespace NLS
                 else { if (!file.Contains(".")) file += ".png"; var p = Path.Combine(Out, file); Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(p))); File.WriteAllBytes(p, file.EndsWith("jpg") ? t.EncodeToJPG(92) : t.EncodeToPNG()); Debug.Log($"SHOT {file} {t.width}x{t.height} t {Main.RealTime:0.0} errors {Main.Errors}"); }
             }
             catch (Exception e) { Main.Oops("shot", e); }
-            Destroy(t); snapping = false; if (last) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); yield return null; Application.Quit(Main.Errors > 0 ? 3 : 0); }
+            Destroy(t); snapping = false; if (last && !Application.isEditor) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); yield return null; Leave(); }
         }
 
         IEnumerator Play(string s)
@@ -87,7 +89,7 @@ namespace NLS
                 else if (w[0] == "shot") yield return Snap(w.Length > 1 ? w[1] : "shot", false);
                 else { try { Run(a); } catch (Exception e) { Main.Oops("do " + a, e); } yield return null; }
             }
-            if (!stay && shot >= shots.Count && Application.platform != RuntimePlatform.WebGLPlayer) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); Application.Quit(Main.Errors > 0 ? 3 : 0); }
+            if (!stay && shot >= shots.Count && Application.platform != RuntimePlatform.WebGLPlayer) { Debug.Log("DEV done, errors " + Main.Errors + " " + Main.LastError); Leave(); }
         }
 
         /// <summary>One command. The page and the command line both come here.</summary>
@@ -139,7 +141,7 @@ namespace NLS
                 case "size": { var p = A(1).Split('x'); Screen.SetResolution((int)F(p[0]), (int)F(p[1]), false); break; }
                 case "write": File.WriteAllBytes(A(1), Store.Bytes(g)); said = "wrote " + A(1); break;
                 case "stats": break;
-                case "quit": Application.Quit(Main.Errors > 0 ? 3 : 0); break;
+                case "quit": Leave(); break;
                 default: said = "what is " + w[0]; break;
             }
             string st = Stats(said); if (w[0] == "stats" || said != null) Debug.Log("STATS " + (st.Length > 900 ? st.Substring(0, 900) : st)); Report("stats", st);
