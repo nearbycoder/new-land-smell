@@ -139,7 +139,7 @@ public static class Setup
     static void Shaders(KitConfig c)
     {
         var dirs = new[] { "Assets/Shaders" }.Concat(c.alwaysInclude ?? new string[0]).Where(AssetDatabase.IsValidFolder).Distinct().ToArray(); if (dirs.Length == 0) return;
-        var gs = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]); var inc = gs.FindProperty("m_AlwaysIncludedShaders");
+        var gs = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]); var inc = gs.FindProperty("m_AlwaysIncludedShaders"); gs.FindProperty("m_InstancingStripping").intValue = 2;       // keep all: the material of the models is made while the game runs, so Unity thinks nobody needs instancing and a player would show a bare island
         for (int i = inc.arraySize - 1; i >= 0; i--) if (!inc.GetArrayElementAtIndex(i).objectReferenceValue) { inc.DeleteArrayElementAtIndex(i); }
         foreach (var g in AssetDatabase.FindAssets("t:Shader", dirs))
         {

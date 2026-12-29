@@ -18,6 +18,7 @@ sealed class StripShaders : IPreprocessShaders
     public int callbackOrder => 50;
     public void OnProcessShader(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> data)
     {
-        for (int i = data.Count - 1; i >= 0; i--) foreach (var k in data[i].shaderKeywordSet.GetShaderKeywords()) if (Never.Contains(k.name)) { data.RemoveAt(i); break; }
+        bool own = shader.name.StartsWith("NLS/");
+        for (int i = data.Count - 1; i >= 0; i--) foreach (var k in data[i].shaderKeywordSet.GetShaderKeywords()) if (Never.Contains(k.name) || k.name == "INSTANCING_ON" && !own) { data.RemoveAt(i); break; }
     }
 }
